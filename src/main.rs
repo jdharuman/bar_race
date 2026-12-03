@@ -11,6 +11,7 @@ mod pillars;
 mod quiz;
 mod render;
 mod scene;
+mod sound;
 mod text;
 mod timeline;
 #[cfg(test)]
@@ -50,7 +51,7 @@ enum Cmd {
         /// Music file to use instead of the default pick
         #[arg(long, conflicts_with = "no_music")]
         music: Option<PathBuf>,
-        /// Render without music
+        /// Render without music (the sound effects still play)
         #[arg(long)]
         no_music: bool,
     },

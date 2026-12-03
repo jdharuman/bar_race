@@ -15,3 +15,18 @@ licence listed).
 
 Add your own tracks to this folder (mp3/m4a/wav/ogg/flac). Without
 `music = "..."` in `video.toml` or `--music`, each video picks one by title.
+
+## A mood per style
+
+Tracks in `music/<style>/` (`race`, `pillars`, `lines`, `quiz`) are used for
+that style first; the tracks in this folder are the fallback. Suggested moods:
+race and pillars = driving/epic, lines (stocks) = tense/building, quiz =
+upbeat and light (the ticks and chimes sit on top).
+
+Good free sources: the **YouTube Audio Library** (Studio → Audio Library,
+filter "No attribution required": made for YouTube, no Content ID claims),
+OpenGameArt and Free Music Archive tracks marked **CC0**. Record each new
+track in the table above with its licence.
+
+Sound effects (hits, whooshes, chimes, ticks, risers) are synthesised by the
+renderer (`src/sound.rs`): no files, nothing to license.

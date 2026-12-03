@@ -3,7 +3,7 @@ use crate::data::{Dataset, Granularity};
 
 /// Slowest-allowed Short pace (seconds per year) before its start is trimmed.
 fn short_floor(g: Granularity) -> f64 {
-    if g == Granularity::Year { 0.8 } else { 3.0 }
+    if g == Granularity::Year { 0.5 } else { 3.0 }
 }
 
 /// Default seconds per calendar year: 2 s per step yearly, 1.5 s per quarter, 1 s per month.
@@ -65,7 +65,9 @@ impl Timeline {
         let base = cfg.seconds_per_year.unwrap_or(default_pace(ds.granularity));
         let (intro, hold, outro) = match fmt {
             Format::Main => (3.0, 3.0, 5.0),
-            Format::Short => (1.5, 1.0, 2.5),
+            // Shorts move from the first frame (the hook question is drawn over the
+            // running chart) and end on the result, so the video loops cleanly
+            Format::Short => (0.0, 1.0, 2.0),
         };
         let mut segs = build_segs(start, end, base, cfg);
         let race = match fmt {
@@ -141,7 +143,7 @@ impl PillarTimeline {
         let rows = rows.max(1);
         let (intro, hold, outro) = match fmt {
             Format::Main => (3.0, 2.0, 5.0),
-            Format::Short => (1.5, 1.0, 2.5),
+            Format::Short => (0.0, 1.0, 2.0),
         };
         let (first, n, walk) = match fmt {
             Format::Main => (0, rows, rows as f64 * cfg.seconds_per_pillar),
@@ -250,27 +252,29 @@ mod tests {
     fn short_scales_sections_and_has_outro() {
         let cfg = VideoConfig { short_seconds: 180.0, ..sections(1.7, &[(1700.0, 1750.0, 0.45)]) };
         let t = Timeline::new(Format::Short, &cfg, &ds(1700.0, 1800.0), 60);
-        assert!((t.race - 175.0).abs() < 1e-9);
-        assert_eq!(t.outro, 2.5);
+        assert!((t.race - 177.0).abs() < 1e-9);
+        assert_eq!((t.intro, t.outro), (0.0, 2.0));
         assert!((t.total_seconds() - 180.0).abs() < 1e-9);
         assert_eq!(t.start, 1700.0);
         // section share keeps its 22.5 : 85 ratio
-        let split = 175.0 * 22.5 / 107.5;
+        let split = 177.0 * 22.5 / 107.5;
         assert!((race_t_at(&t, split) - 1750.0).abs() < 0.05);
     }
 
     #[test]
     fn short_full_range_when_readable() {
         let t = Timeline::new(Format::Short, &VideoConfig::default(), &ds(1960.0, 2026.0), 60);
-        assert!((t.race - 53.0).abs() < 1e-9);
+        assert!((t.race - 35.0).abs() < 1e-9);
         assert_eq!(t.start, 1960.0);
-        assert!((t.total_seconds() - 58.0).abs() < 1e-9);
+        assert!((t.total_seconds() - 38.0).abs() < 1e-9);
+        // no intro card: the first frame is already the race
+        assert!(matches!(t.phase_at(0), Phase::Race { .. }));
     }
 
     #[test]
     fn short_floor_trims_to_whole_year() {
         let t = Timeline::new(Format::Short, &VideoConfig::default(), &ds(1900.0, 2000.0), 60);
-        assert_eq!(t.start, 1934.0);
+        assert_eq!(t.start, 1930.0);
         assert_eq!(t.end, 2000.0);
     }
 
@@ -279,7 +283,7 @@ mod tests {
         let mut d = ds(1996.0, 2026.0);
         d.granularity = Granularity::Month;
         let t = Timeline::new(Format::Short, &VideoConfig::default(), &d, 60);
-        assert_eq!(t.start, 2009.0);
+        assert_eq!(t.start, 2015.0);
     }
 
     #[test]
@@ -331,15 +335,15 @@ mod tests {
     #[test]
     fn pillar_short_scales() {
         let t = PillarTimeline::new(Format::Short, &VideoConfig::default(), 20, 60);
-        assert!((t.walk - 53.0).abs() < 1e-9);
+        assert!((t.walk - 35.0).abs() < 1e-9);
         assert_eq!((t.first, t.n), (0, 20));
-        assert!((t.total_seconds() - 58.0).abs() < 1e-9);
+        assert!((t.total_seconds() - 38.0).abs() < 1e-9);
     }
 
     #[test]
     fn pillar_short_keeps_last_rows() {
         let t = PillarTimeline::new(Format::Short, &VideoConfig::default(), 100, 60);
-        assert_eq!((t.first, t.n), (34, 66));
+        assert_eq!((t.first, t.n), (57, 43));
     }
 
     #[test]

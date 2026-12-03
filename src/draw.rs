@@ -32,6 +32,17 @@ pub(crate) fn with_alpha(mut c: Color, a: f32) -> Color {
 pub struct Overlay {
     pub caption: Option<(usize, f32)>,
     pub leader: Option<(usize, f32)>,
+    /// Seconds since the #1 spot changed hands (None = no recent change).
+    pub new_leader: Option<f32>,
+}
+
+/// How long the "NEW #1" flash and the hook question stay on screen (seconds).
+pub const FLASH_S: f32 = 1.8;
+pub const HOOK_S: f32 = 2.6;
+
+fn ease_out_back(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0) - 1.0;
+    1.0 + 2.70158 * t * t * t + 1.70158 * t * t
 }
 
 pub struct Painter {
@@ -203,6 +214,62 @@ impl Painter {
         self.last_strings.push(s.to_string());
     }
 
+    /// Accent pill with bold dark text, centred at (cx, cy), `scale` for pop-ins.
+    fn pill(&mut self, pm: &mut Pixmap, s: &str, cx: f32, cy: f32, size: f32, max_w: f32, a: f32, scale: f32) {
+        let size = self.fit_size(s, size, true, max_w - size * 1.6) * scale.max(0.05);
+        let tw = self.text.measure(s, size, true);
+        let (pw, ph) = (tw + size * 1.6, size * 1.9);
+        if let Some(path) = rounded_rect(cx - pw / 2.0, cy - ph / 2.0, pw, ph, ph / 2.0) {
+            fill_path(pm, &path, with_alpha(hex(&self.ch.accent), a));
+        }
+        self.txt(pm, s, cx, cy, size, true, with_alpha(hex("#0b1220"), a), Align::Center);
+    }
+
+    /// The Short's opening question over the already-moving chart, `secs` into the video.
+    pub fn paint_hook(&mut self, pm: &mut Pixmap, text: &str, secs: f32) {
+        if text.is_empty() || secs >= HOOK_S {
+            return;
+        }
+        let a = ((HOOK_S - secs) / 0.35).min(1.0);
+        let (w, h) = (self.layout.width as f32, self.layout.height as f32);
+        self.pill(pm, text, w / 2.0, 0.47 * h, 0.036 * h, 0.92 * w, a, ease_out_back(secs / 0.35));
+    }
+
+    /// Shorts end on the result, not a card: one follow line where the subtitle was.
+    fn paint_follow(&mut self, pm: &mut Pixmap, t: f64) {
+        let (w, h) = (self.layout.width as f32, self.layout.height as f32);
+        let line = if self.ch.name.is_empty() { "Follow for tomorrow's ranking".to_string() } else { format!("Follow {} · new ranking tomorrow", self.ch.name) };
+        self.pill(pm, &line, w / 2.0, 0.112 * h, 0.021 * h, 0.92 * w, 1.0, ease_out_back(t as f32 / 0.2));
+    }
+
+    /// "NEW #1" inside the right end of the leader's bar, popping in and fading out.
+    fn paint_new_leader(&mut self, pm: &mut Pixmap, fs: &FrameState, since: f32) {
+        let Some(b) = fs.leader.and_then(|i| fs.bars.iter().find(|b| b.idx == i)) else { return };
+        if since >= FLASH_S {
+            return;
+        }
+        let l = self.layout.clone();
+        let (cy, bh) = (l.slot_center_y(b.slot), l.bar_height());
+        let bw = bar_width(&l, b.value, fs.axis_max);
+        let a = ((FLASH_S - since) / 0.4).min(1.0);
+        // white flash over the bar, gone in 0.5 s
+        let flash = (1.0 - since / 0.5).max(0.0) * 0.55;
+        if flash > 0.0 && bw >= 1.0 {
+            fill_path(pm, &rounded_bar(l.chart_left, cy - bh / 2.0, bw, bh, (bh / 2.0).min(bw)), with_alpha(Color::WHITE, flash));
+        }
+        let size = bh * 0.34 * ease_out_back(since / 0.3).max(0.05);
+        let tw = self.text.measure("NEW #1", size, true);
+        let (pw, ph) = (tw + size * 1.2, size * 1.7);
+        let x = l.chart_left + bw - pw - bh * 0.35;
+        if x < l.chart_left + bw * 0.45 {
+            return; // no room beside the name
+        }
+        if let Some(path) = rounded_rect(x, cy - ph / 2.0, pw, ph, ph / 2.0) {
+            fill_path(pm, &path, with_alpha(Color::WHITE, a));
+        }
+        self.txt(pm, "NEW #1", x + pw / 2.0, cy, size, true, with_alpha(hex("#0b1220"), a), Align::Center);
+    }
+
     /// Draw only the intro or end-card overlay onto an existing frame (no clear).
     pub fn paint_card(&mut self, pm: &mut Pixmap, phase: &Phase) {
         self.last_strings.clear();
@@ -241,6 +308,9 @@ impl Painter {
         if let Some((i, a)) = ov.leader {
             self.paint_badge(pm, i, a);
         }
+        if let Some(since) = ov.new_leader {
+            self.paint_new_leader(pm, fs, since);
+        }
         match *phase {
             Phase::Intro { t } => self.paint_intro(pm, t),
             Phase::End { t } => self.paint_end(pm, t),
@@ -274,6 +344,9 @@ impl Painter {
     }
 
     fn paint_end(&mut self, pm: &mut Pixmap, t: f64) {
+        if self.layout.portrait {
+            return self.paint_follow(pm, t);
+        }
         let a = (t as f32 / 0.12).min(1.0);
         self.dim(pm, 0.92 * a);
         let l = self.layout.clone();
@@ -551,9 +624,66 @@ pub fn dominant_color(img: &image::RgbaImage) -> Option<[u8; 3]> {
     Some([(sum[0] / n) as u8, (sum[1] / n) as u8, (sum[2] / n) as u8])
 }
 
-/// Load an image, crop to a centred square, scale to d×d and cut to a circle (premultiplied).
+/// A logo or icon rather than a photo: it has see-through pixels, or its whole border
+/// is one flat colour. Logos must be shown whole (fitted), never cropped.
+pub(crate) fn is_logo(img: &image::RgbaImage) -> bool {
+    let (w, h) = img.dimensions();
+    if w < 4 || h < 4 {
+        return false;
+    }
+    let clear = img.pixels().filter(|p| p.0[3] < 200).count();
+    if clear * 100 >= (w * h) as usize * 3 {
+        return true;
+    }
+    let mut border = Vec::new();
+    let step = ((w + h) / 200).max(1) as usize;
+    for x in (0..w).step_by(step) {
+        border.push(img.get_pixel(x, 0).0);
+        border.push(img.get_pixel(x, h - 1).0);
+    }
+    for y in (0..h).step_by(step) {
+        border.push(img.get_pixel(0, y).0);
+        border.push(img.get_pixel(w - 1, y).0);
+    }
+    let corner = img.get_pixel(0, 0).0;
+    let near = |p: &[u8; 4]| (0..3).map(|i| (p[i] as i32 - corner[i] as i32).abs()).max().unwrap() <= 24;
+    border.iter().filter(|p| near(p)).count() * 100 >= border.len() * 90
+}
+
+/// Average brightness (0..1) of the visible pixels.
+fn ink_luma(img: &image::RgbaImage) -> f32 {
+    let (mut sum, mut n) = (0.0f32, 0.0f32);
+    for p in img.pixels() {
+        let a = p.0[3] as f32 / 255.0;
+        if a > 0.5 {
+            sum += (0.2126 * p.0[0] as f32 + 0.7152 * p.0[1] as f32 + 0.0722 * p.0[2] as f32) / 255.0;
+            n += 1.0;
+        }
+    }
+    if n == 0.0 { 0.0 } else { sum / n }
+}
+
+/// w×h picture for `img`: photos are cropped to fill; logos are fitted whole inside
+/// `inner` (fraction of the box) on a white card (a dark one for light logos).
+pub(crate) fn fit_picture(img: &image::DynamicImage, w: u32, h: u32, inner: f32) -> image::RgbaImage {
+    use image::imageops::FilterType::Lanczos3;
+    let rgba = img.to_rgba8();
+    if !is_logo(&rgba) {
+        return img.resize_to_fill(w, h, Lanczos3).to_rgba8();
+    }
+    let transparent = rgba.pixels().any(|p| p.0[3] < 200);
+    let bg = if transparent && ink_luma(&rgba) > 0.8 { [17, 24, 39, 255] } else { [255, 255, 255, 255] };
+    let mut card = image::RgbaImage::from_pixel(w, h, image::Rgba(bg));
+    let fitted = img.resize((w as f32 * inner) as u32, (h as f32 * inner) as u32, Lanczos3).to_rgba8();
+    let (x, y) = ((w - fitted.width()) / 2, (h - fitted.height()) / 2);
+    image::imageops::overlay(&mut card, &fitted, x as i64, y as i64);
+    card
+}
+
+/// Load an image, fill a d×d square (logos fitted whole) and cut it to a circle (premultiplied).
 pub(crate) fn load_circle_image(path: &Path, d: u32) -> Result<Pixmap> {
-    let img = image::open(path)?.resize_to_fill(d, d, image::imageops::FilterType::Lanczos3).to_rgba8();
+    // a square inside the circle is 0.707 of it: logos stay clear of the edge
+    let img = fit_picture(&image::open(path)?, d, d, 0.68);
     let mut square = Pixmap::new(d, d).unwrap();
     for (dst, src) in square.pixels_mut().iter_mut().zip(img.pixels()) {
         let [r, g, b, a] = src.0;
@@ -887,6 +1017,35 @@ mod tests {
     }
 
     #[test]
+    fn logos_are_fitted_photos_are_cropped() {
+        // wide logo: white background, a dark word in the middle
+        let mut logo = image::RgbaImage::from_pixel(400, 100, image::Rgba([255, 255, 255, 255]));
+        for x in 20..380 {
+            for y in 30..70 {
+                logo.put_pixel(x, y, image::Rgba([20, 40, 140, 255]));
+            }
+        }
+        assert!(is_logo(&logo));
+        let out = fit_picture(&image::DynamicImage::ImageRgba8(logo), 200, 250, 0.84);
+        // the word's left and right ends are both inside the card (not cropped away)
+        assert_eq!(out.get_pixel(100, 125).0, [20, 40, 140, 255]);
+        assert_eq!(out.get_pixel(5, 125).0, [255, 255, 255, 255]);
+        assert!(out.get_pixel(22, 125).0[2] > 100, "left end of the word is visible");
+        // photo: noisy everywhere, no flat border
+        let photo = image::RgbaImage::from_fn(300, 200, |x, y| image::Rgba([(x * 7 % 256) as u8, (y * 13 % 256) as u8, ((x + y) % 256) as u8, 255]));
+        assert!(!is_logo(&photo));
+        // transparent white logo gets a dark card
+        let mut white = image::RgbaImage::from_pixel(100, 100, image::Rgba([0, 0, 0, 0]));
+        for x in 30..70 {
+            for y in 30..70 {
+                white.put_pixel(x, y, image::Rgba([255, 255, 255, 255]));
+            }
+        }
+        let out = fit_picture(&image::DynamicImage::ImageRgba8(white), 100, 100, 0.8);
+        assert_eq!(out.get_pixel(2, 2).0, [17, 24, 39, 255]);
+    }
+
+    #[test]
     fn circle_image_has_transparent_corners() {
         let dir = crate::testutil::temp_week("name\n");
         let png = dir.join("red.png");
@@ -1007,7 +1166,7 @@ mod tests {
         let mut p = painter(&ds);
         p.set_events(fixture_events());
         let mut pm = Pixmap::new(p.layout().width, p.layout().height).unwrap();
-        let ov = Overlay { caption: Some((0, 1.0)), leader: None };
+        let ov = Overlay { caption: Some((0, 1.0)), leader: None, ..Default::default() };
         p.paint_with(&mut pm, &Phase::Race { t: 2001.0 }, &fs, &ov);
         for s in ["US produces", "90%", "World's Oil"] {
             assert!(p.last_strings.iter().any(|x| x == s), "{s} missing: {:?}", p.last_strings);
@@ -1027,7 +1186,7 @@ mod tests {
         let mut without = Pixmap::new(w, h).unwrap();
         p.paint_with(&mut without, &Phase::Race { t: 2001.0 }, &empty, &Overlay::default());
         let mut with = Pixmap::new(w, h).unwrap();
-        p.paint_with(&mut with, &Phase::Race { t: 2001.0 }, &empty, &Overlay { caption: Some((0, 1.0)), leader: None });
+        p.paint_with(&mut with, &Phase::Race { t: 2001.0 }, &empty, &Overlay { caption: Some((0, 1.0)), leader: None, ..Default::default() });
         let (bx, by, bw, bh) = p.layout().caption_box();
         for y in 0..h {
             for x in 0..w {
@@ -1048,7 +1207,7 @@ mod tests {
         let fs = settle(&ds, 10, 2000.5);
         let mut p = Painter::new(&ds, &VideoConfig { bar_colors: crate::config::BarColors::Category, ..Default::default() }, &ChannelConfig::default(), Layout::landscape(0.5, 10)).unwrap();
         let mut pm = Pixmap::new(p.layout().width, p.layout().height).unwrap();
-        p.paint_with(&mut pm, &Phase::Race { t: 2000.5 }, &fs, &Overlay { caption: None, leader: Some((0, 1.0)) });
+        p.paint_with(&mut pm, &Phase::Race { t: 2000.5 }, &fs, &Overlay { caption: None, leader: Some((0, 1.0)), ..Default::default() });
         let (bx, by, bw, bh) = p.layout().badge_box();
         let px = pm.pixel((bx + bw / 2.0) as u32, (by + bh / 2.0) as u32).unwrap();
         assert!(px.red() > 230 && px.green() < 30, "{px:?}");
@@ -1085,6 +1244,18 @@ mod tests {
     }
 
     #[test]
+    fn hook_shows_then_goes() {
+        let (mut p, _) = end_painter(true);
+        let mut pm = Pixmap::new(p.layout().width, p.layout().height).unwrap();
+        p.last_strings.clear();
+        p.paint_hook(&mut pm, "Who overtakes Germany?", 0.5);
+        assert_eq!(p.last_strings, vec!["Who overtakes Germany?"]);
+        p.last_strings.clear();
+        p.paint_hook(&mut pm, "Who overtakes Germany?", HOOK_S + 0.1);
+        assert!(p.last_strings.is_empty());
+    }
+
+    #[test]
     fn end_card_strings() {
         let (mut p, fs) = end_painter(false);
         paint_end_at(&mut p, &fs, 0.3);
@@ -1093,10 +1264,11 @@ mod tests {
         }
         paint_end_at(&mut p, &fs, 0.7);
         assert!(p.last_strings.iter().any(|x| x == "SUBSCRIBED"));
+        // Shorts end on the chart with one follow line (no card, so the video loops)
         let (mut p, fs) = end_painter(true);
         paint_end_at(&mut p, &fs, 0.3);
-        assert!(p.last_strings.iter().any(|x| x == "SUBSCRIBE"));
-        assert!(!p.last_strings.iter().any(|x| x == "Sources"));
+        assert!(p.last_strings.iter().any(|x| x.starts_with("Follow")), "{:?}", p.last_strings);
+        assert!(!p.last_strings.iter().any(|x| x == "SUBSCRIBE" || x == "Sources"));
     }
 
     fn near(px: tiny_skia::PremultipliedColorU8, hexs: &str) -> bool {
@@ -1136,7 +1308,7 @@ mod tests {
         ev[0].headline = "y".repeat(3000);
         p.set_events(ev);
         let mut pm = Pixmap::new(p.layout().width, p.layout().height).unwrap();
-        p.paint_with(&mut pm, &Phase::Race { t: 2001.0 }, &fs, &Overlay { caption: Some((0, 1.0)), leader: None });
+        p.paint_with(&mut pm, &Phase::Race { t: 2001.0 }, &fs, &Overlay { caption: Some((0, 1.0)), leader: None, ..Default::default() });
         assert!(p.fit_size("z", 40.0, true, 0.5) >= 4.0);
     }
 

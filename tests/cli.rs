@@ -89,13 +89,14 @@ fn render_with_music_has_audio() {
 }
 
 #[test]
-fn no_music_is_silent_ok() {
+fn no_music_keeps_sound_effects() {
     let dir = temp_fixture(None);
     let out = run_in(&dir, &["render", ".", "--preview"]);
     assert!(out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("no music"));
-    let (_, _, _, _, audio) = probe(&dir.join("out/main.mp4"));
-    assert!(!audio);
+    let (_, _, _, dur, audio) = probe(&dir.join("out/main.mp4"));
+    assert!(audio, "the sound effects still play without music");
+    assert!((dur - 12.5).abs() < 0.15, "duration {dur}");
 }
 
 #[test]
@@ -152,13 +153,13 @@ fn music_flag_overrides() {
 }
 
 #[test]
-fn no_music_flag_silent() {
+fn no_music_flag_keeps_effects_only() {
     let dir = temp_fixture(None);
     std::fs::create_dir_all(dir.join("music")).unwrap();
     sine(&dir.join("music/t.mp3"));
     let out = run_in(&dir, &["render", ".", "--preview", "--no-music"]);
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    assert!(!probe(&dir.join("out/main.mp4")).4, "should be silent");
+    assert!(probe(&dir.join("out/main.mp4")).4, "effects-only audio track");
 }
 
 #[test]

@@ -10,11 +10,11 @@ use crate::pillars::Pillar;
 use anyhow::Result;
 use tiny_skia::{Color, FillRule, GradientStop, LinearGradient, Paint, PathBuilder, Pixmap, Point, Rect, Shader, SpreadMode, Transform};
 
-pub const SKY_TOP: &str = "#4f8fdc";
-pub const SKY_HORIZON: &str = "#cfe3f7";
-pub const SKYLINE: &str = "#3b4a63";
-pub const FLOOR_HORIZON: &str = "#2b3a50";
-pub const FLOOR: &str = "#1e2a3a";
+pub const SKY_TOP: &str = "#070b1f";
+pub const SKY_HORIZON: &str = "#3a2470";
+pub const SKYLINE: &str = "#141a36";
+pub const FLOOR_HORIZON: &str = "#1b1740";
+pub const FLOOR: &str = "#0a0d20";
 pub const PLATE: &str = "#111827";
 pub const GOLD: &str = "#facc15";
 /// Plate (text block on the front face) height as a fraction of pillar width.
@@ -74,9 +74,9 @@ fn vgradient(pm: &mut Pixmap, y0: f32, y1: f32, top: Color, bottom: Color) {
     pm.fill_rect(rect, &paint, Transform::identity(), None);
 }
 
-/// Photo cropped to 4:5 and scaled to PHOTO_PX, premultiplied.
+/// Photo cropped to 4:5 (a logo fitted whole on a card) at PHOTO_PX, premultiplied.
 fn load_photo(path: &Path) -> Result<Pixmap> {
-    let img = image::open(path)?.resize_to_fill(PHOTO_PX.0, PHOTO_PX.1, image::imageops::FilterType::Lanczos3).to_rgba8();
+    let img = crate::draw::fit_picture(&image::open(path)?, PHOTO_PX.0, PHOTO_PX.1, 0.84);
     let mut pm = Pixmap::new(PHOTO_PX.0, PHOTO_PX.1).unwrap();
     for (dst, src) in pm.pixels_mut().iter_mut().zip(img.pixels()) {
         let [r, g, b, a] = src.0;
@@ -129,6 +129,15 @@ impl WalkPainter {
         let mut backdrop = Pixmap::new(width, height).ok_or_else(|| anyhow::anyhow!("bad frame size"))?;
         vgradient(&mut backdrop, 0.0, horizon, hex(SKY_TOP), hex(SKY_HORIZON));
         vgradient(&mut backdrop, horizon, height as f32, hex(FLOOR_HORIZON), hex(FLOOR));
+        // stars: fixed, so they live in the backdrop
+        let mut rng = Lcg(99);
+        for _ in 0..140 {
+            let (x, y) = (rng.next() * width as f32, rng.next() * horizon * 0.85);
+            let r = (0.0007 + 0.0012 * rng.next()) * height as f32;
+            if let Some(c) = PathBuilder::from_circle(x, y, r) {
+                fill(&mut backdrop, &c, Color::from_rgba(1.0, 1.0, 1.0, 0.25 + 0.6 * rng.next()).unwrap());
+            }
+        }
         Ok(WalkPainter {
             rows: rows.to_vec(),
             colors,
@@ -298,7 +307,7 @@ impl WalkPainter {
                 pb.push_circle(x + k as f32 * size * 0.7, y - (k % 2) as f32 * size * 0.3, r);
             }
             if let Some(path) = pb.finish() {
-                fill(pm, &path, Color::from_rgba(1.0, 1.0, 1.0, 0.55).unwrap());
+                fill(pm, &path, Color::from_rgba(0.75, 0.8, 1.0, 0.10).unwrap());
             }
         }
     }
@@ -309,7 +318,7 @@ impl WalkPainter {
         let mut rng = Lcg(42);
         let mut bx = 0.0;
         let color = hex(SKYLINE);
-        let window = Color::from_rgba8(0xfd, 0xe6, 0x8a, 120);
+        let window = Color::from_rgba8(0xfd, 0xe6, 0x8a, 200);
         while bx < band {
             let bw = w * (0.025 + 0.04 * rng.next());
             let bh = h * (0.03 + 0.12 * rng.next());

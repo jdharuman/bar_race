@@ -436,6 +436,26 @@ impl QuizPainter {
     }
 }
 
+/// Quiz sounds: a hit on the title, a whoosh per question, a tick per countdown
+/// second, a chime on the answer and a hit on the final "how many did you get?".
+fn quiz_cues(enc: &mut crate::encode::Encoder, prev: Option<QPhase>, phase: QPhase, dt: f64) {
+    use crate::sound::Sfx;
+    match (prev, phase) {
+        (None, QPhase::Intro { .. }) => enc.cue(Sfx::Boom),
+        (_, QPhase::Ask { t, .. }) if t < dt => enc.cue(Sfx::Whoosh),
+        (Some(QPhase::Ask { t: was, .. }), QPhase::Ask { t, .. }) => {
+            // the countdown starts at SHOW_S and shows 3, 2, 1: tick as each number appears
+            let sec = |x: f64| ((x - SHOW_S) / 1.0).floor();
+            if t >= SHOW_S && (was < SHOW_S || sec(t) > sec(was)) {
+                enc.cue(Sfx::Tick);
+            }
+        }
+        (Some(QPhase::Ask { .. }), QPhase::Reveal { .. }) => enc.cue(Sfx::Ding),
+        (Some(p), QPhase::Outro { .. }) if !matches!(p, QPhase::Outro { .. }) => enc.cue(Sfx::Boom),
+        _ => {}
+    }
+}
+
 /// Render out/short.mp4 for a quiz folder. Quizzes are Shorts only.
 pub fn render(dir: &Path, cfg: &crate::config::VideoConfig, preview: bool, audio: impl FnOnce(f64) -> Result<Option<crate::encode::AudioSpec>>) -> Result<PathBuf> {
     let (qs, errors) = load(dir)?;
@@ -454,8 +474,12 @@ pub fn render(dir: &Path, cfg: &crate::config::VideoConfig, preview: bool, audio
     let mut enc = crate::encode::Encoder::start(&out, w, h, fps, audio(total_s)?)?;
     let mut pm = Pixmap::new(w, h).unwrap();
     let total = (total_s * fps as f64).round() as usize;
+    let mut prev = None;
     for f in 0..total {
-        painter.paint(&mut pm, phase_at(f as f64 / fps as f64, n));
+        let phase = phase_at(f as f64 / fps as f64, n);
+        quiz_cues(&mut enc, prev, phase, 1.0 / fps as f64);
+        prev = Some(phase);
+        painter.paint(&mut pm, phase);
         enc.write_frame(pm.data())?;
         if total >= 10 && f % (total / 10) == 0 {
             eprintln!("short.mp4: {}%", f * 100 / total);

@@ -39,6 +39,9 @@ pub struct VideoConfig {
     /// Line chart look: `default` follows channel.toml; `neon` = black background,
     /// vivid glowing lines.
     pub look: Look,
+    /// Short question shown over the first seconds of the Short ("Who overtakes
+    /// Germany?"). Empty = a generic one for the style.
+    pub hook: String,
 }
 
 impl Default for VideoConfig {
@@ -49,10 +52,10 @@ impl Default for VideoConfig {
             unit_prefix: String::new(),
             unit_suffix: String::new(),
             top_n: 10,
-            top_n_short: 12,
+            top_n_short: 8,
             seconds_per_year: None,
             pace: Vec::new(),
-            short_seconds: 58.0,
+            short_seconds: 38.0,
             music: None,
             number_style: Default::default(),
             style: Style::Race,
@@ -64,6 +67,7 @@ impl Default for VideoConfig {
             colors: BTreeMap::new(),
             rebase: None,
             look: Look::Default,
+            hook: String::new(),
         }
     }
 }
@@ -81,6 +85,9 @@ impl VideoConfig {
         let pace_ok = |s: f64| s > 0.0 && s <= 60.0;
         if let Some(s) = self.seconds_per_year.filter(|s| !pace_ok(*s)) {
             p.push(format!("seconds_per_year must be > 0 and ≤ 60 (got {s})"));
+        }
+        if self.hook.chars().count() > 40 {
+            p.push(format!("hook must be at most 40 characters (got {})", self.hook.chars().count()));
         }
         if !(8.0..=180.0).contains(&self.short_seconds) {
             p.push(format!("short_seconds must be 8–180 (got {})", self.short_seconds));

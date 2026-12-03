@@ -1,6 +1,6 @@
 # Channel identity, read from the current directory.
-name = ""          # watermark + end-card name; empty = none
-theme = "light"    # "light" or "dark"
+name = "GlobeMetrics"          # watermark + end-card name; empty = none
+theme = "dark"     # "light" or "dark" (dark matches the quiz look)
 # background = "#ffffff"   # optional override
 # text = "#1f2937"         # optional override
 accent = "#38bdf8"

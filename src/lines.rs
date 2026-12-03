@@ -76,8 +76,9 @@ pub fn layout(scale: f32, portrait: bool) -> Layout {
     let mut l = if portrait { Layout::portrait(scale, 10) } else { Layout::landscape(scale, 10) };
     let (w, h) = (l.width as f32, l.height as f32);
     if portrait {
-        (l.chart_left, l.chart_top, l.chart_right, l.chart_bottom) = (0.13 * w, 0.20 * h, 0.64 * w, 0.76 * h);
-        l.caption_at = Some((0.06 * w, 0.795 * h, 0.88 * w, 0.075 * h));
+        (l.chart_left, l.chart_top, l.chart_right, l.chart_bottom) = (0.13 * w, 0.20 * h, 0.64 * w, 0.68 * h);
+        // below the chart but above YouTube's own title overlay (bottom ~18%)
+        l.caption_at = Some((0.06 * w, 0.725 * h, 0.88 * w, 0.085 * h));
     } else {
         (l.chart_left, l.chart_top, l.chart_right, l.chart_bottom) = (0.08 * w, 0.20 * h, 0.75 * w, 0.86 * h);
         l.caption_at = Some((0.10 * w, 0.215 * h, 0.38 * w, 0.16 * h));

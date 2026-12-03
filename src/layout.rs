@@ -56,16 +56,17 @@ impl Layout {
             top_n,
             chart_left: 0.06 * w,
             chart_top: 0.16 * h,
-            chart_right: 0.58 * w,
-            chart_bottom: 0.87 * h,
+            chart_right: 0.66 * w,
+            // YouTube's own title and buttons cover the bottom ~18% of a Short
+            chart_bottom: 0.82 * h,
             bar_gap: 0.2,
             title_pos: (0.06 * w, 0.065 * h),
             title_size: 0.032 * h,
             subtitle_size: 0.018 * h,
-            label_size: 0.0165 * h,
+            label_size: if top_n <= 8 { 0.021 * h } else { 0.0165 * h },
             year_size: 0.09 * h,
             portrait: true,
-            watermark_pos: (0.94 * w, 0.865 * h),
+            watermark_pos: (0.94 * w, 0.825 * h),
             watermark_size: 0.013 * h,
             caption_at: None,
         }
@@ -116,7 +117,7 @@ impl Layout {
     pub fn year_box(&self) -> (f32, f32, f32, f32) {
         let (w, h) = self.wh();
         if self.portrait {
-            (0.60 * w, 0.715 * h, 0.36 * w, 0.09 * h)
+            (0.70 * w, 0.725 * h, 0.26 * w, 0.075 * h)
         } else {
             (0.60 * w, 0.74 * h, 0.35 * w, 0.19 * h)
         }
@@ -133,10 +134,11 @@ mod tests {
     }
 
     #[test]
-    fn portrait_bars_use_full_height() {
-        let l = Layout::portrait(1.0, 12);
-        assert!(l.chart_bottom >= 0.86 * l.height as f32, "chart ends at {}", l.chart_bottom / l.height as f32);
-        assert!(l.chart_bottom <= 0.88 * l.height as f32);
+    fn portrait_bars_stay_above_youtube_overlay() {
+        let l = Layout::portrait(1.0, 8);
+        assert!(l.chart_bottom >= 0.80 * l.height as f32, "chart ends at {}", l.chart_bottom / l.height as f32);
+        assert!(l.chart_bottom <= 0.83 * l.height as f32);
+        assert!(l.label_size > Layout::portrait(1.0, 12).label_size, "fewer bars, bigger labels");
     }
 
     #[test]

@@ -13,20 +13,30 @@ use tiny_skia::Pixmap;
 
 const MUSIC_EXT: [&str; 5] = ["mp3", "m4a", "wav", "ogg", "flac"];
 
-/// Track for this video: `cfg.music` (relative to the week folder), else a stable pick from `music_dir`.
-pub fn pick_music(cfg: &VideoConfig, week_dir: &Path, music_dir: &Path) -> Option<PathBuf> {
-    if let Some(m) = &cfg.music {
-        return Some(week_dir.join(m));
-    }
-    let mut tracks: Vec<PathBuf> = std::fs::read_dir(music_dir)
-        .ok()?
+fn tracks_in(dir: &Path) -> Vec<PathBuf> {
+    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
+    rd
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| {
             p.extension()
                 .and_then(|e| e.to_str())
                 .is_some_and(|e| MUSIC_EXT.contains(&e.to_ascii_lowercase().as_str()))
         })
-        .collect();
+        .collect()
+}
+
+/// Track for this video: `cfg.music` (relative to the week folder), else a stable
+/// pick from `music_dir/<style>/` (race, pillars, lines, quiz: a mood per style)
+/// when that folder has tracks, else from `music_dir`.
+pub fn pick_music(cfg: &VideoConfig, week_dir: &Path, music_dir: &Path) -> Option<PathBuf> {
+    if let Some(m) = &cfg.music {
+        return Some(week_dir.join(m));
+    }
+    let style = format!("{:?}", cfg.style).to_lowercase();
+    let mut tracks = tracks_in(&music_dir.join(style));
+    if tracks.is_empty() {
+        tracks = tracks_in(music_dir);
+    }
     if tracks.is_empty() {
         return None;
     }
@@ -103,10 +113,54 @@ fn resolve_audio(cfg: &VideoConfig, week_dir: &Path, opts: &RenderOpts, duration
         Some(path) if path.exists() => Some(AudioSpec { path, duration }),
         Some(path) => bail!("music file not found: {}", path.display()),
         None => {
-            eprintln!("warning: no music (set music in video.toml or add tracks to ./music); rendering silent");
+            eprintln!("warning: no music (set music in video.toml or add tracks to ./music); rendering with sound effects only");
             None
         }
     })
+}
+
+/// Sound cues for a phase change shared by every chart style: a hit on the intro, a
+/// whoosh when the data starts moving, a riser into the final result, a hit when it
+/// lands and a pop when the end card's buttons appear.
+fn phase_cues(enc: &mut Encoder, prev: Option<&Phase>, phase: &Phase, hold_at: f64) {
+    use crate::sound::Sfx;
+    let kind = |p: &Phase| std::mem::discriminant(p);
+    if prev.is_some_and(|p| kind(p) == kind(phase)) {
+        return;
+    }
+    if prev.is_none() && !matches!(phase, Phase::Intro { .. }) {
+        enc.cue(Sfx::Boom); // Shorts have no intro card: the hit lands on frame 1
+    }
+    match phase {
+        Phase::Intro { .. } => enc.cue(Sfx::Boom),
+        Phase::Race { .. } => enc.cue(Sfx::Whoosh),
+        Phase::Hold => {
+            enc.cue_at(hold_at - 2.1, Sfx::Riser);
+            enc.cue(Sfx::Boom);
+        }
+        Phase::End { .. } => enc.cue(Sfx::Pop),
+    }
+}
+
+/// The Short's opening question: video.toml `hook`, else a generic one for the style.
+fn hook_text(cfg: &VideoConfig, fmt: Format, end: Option<String>) -> String {
+    if fmt != Format::Short {
+        return String::new();
+    }
+    if !cfg.hook.trim().is_empty() {
+        return cfg.hook.trim().to_string();
+    }
+    match (cfg.style, end) {
+        (Style::Pillars, _) => "Can you guess #1?".into(),
+        (Style::Lines, Some(e)) => format!("Who wins by {e}?"),
+        (_, Some(e)) => format!("Who is #1 in {e}?"),
+        _ => String::new(),
+    }
+}
+
+/// Seconds at which `tl` reaches its Hold phase.
+fn hold_seconds(total: u64, fps: u32, phase_at: impl Fn(u64) -> Phase) -> f64 {
+    (0..total).find(|&f| matches!(phase_at(f), Phase::Hold)).unwrap_or(total) as f64 / fps as f64
 }
 
 /// Downscale a 1920×1080 frame to out/thumb.png (1280×720).
@@ -143,18 +197,33 @@ fn render_pillars(week_dir: &Path, cfg: &VideoConfig, fmt: Format, opts: &Render
     let audio = resolve_audio(cfg, week_dir, opts, tl.total_seconds())?;
     let mut enc = Encoder::start(&out, layout.width, layout.height, fps, audio)?;
     let (first, last) = (tl.first as f64, (tl.first + tl.n - 1) as f64);
+    let hook = hook_text(cfg, fmt, None);
     let total = tl.frame_count();
     let dt = 1.0 / fps as f64;
+    let hold_at = hold_seconds(total, fps, |f| tl.phase_at(f));
+    let mut prev: Option<Phase> = None;
+    let mut reached = first.floor();
     for f in 0..total {
         let phase = tl.phase_at(f);
+        phase_cues(&mut enc, prev.as_ref(), &phase, hold_at);
+        prev = Some(phase);
         let p = match phase {
             Phase::Intro { .. } => first,
             Phase::Race { t } => t,
             Phase::Hold | Phase::End { .. } => last,
         };
+        if p.floor() > reached {
+            reached = p.floor();
+            // each new pillar swooshes in; the last (the record) also chimes
+            enc.cue(crate::sound::Sfx::Whoosh);
+            if reached >= last {
+                enc.cue(crate::sound::Sfx::Ding);
+            }
+        }
         let s = follow.step(&values, p, dt);
         walk.paint(&mut pm, p, s);
         cards.paint_card(&mut pm, &phase);
+        cards.paint_hook(&mut pm, &hook, f as f32 / fps as f32);
         enc.write_frame(pm.data())?;
         if total >= 10 && f % (total / 10) == 0 {
             eprintln!("{name}: {}%", f * 100 / total);
@@ -223,8 +292,14 @@ fn render_lines(week_dir: &Path, cfg: &VideoConfig, fmt: Format, opts: &RenderOp
     let mut enc = Encoder::start(&out, layout.width, layout.height, fps, audio)?;
     let total = tl.frame_count();
     let dt = 1.0 / fps as f64;
+    let hold_at = hold_seconds(total, fps, |f| tl.phase_at(f));
+    let mut prev: Option<Phase> = None;
+    let mut last_caption = None;
+    let hook = hook_text(cfg, fmt, Some(format!("{:.0}", tl.end.floor())));
     for f in 0..total {
         let phase = tl.phase_at(f);
+        phase_cues(&mut enc, prev.as_ref(), &phase, hold_at);
+        prev = Some(phase);
         let t = match phase {
             Phase::Intro { .. } => tl.start,
             Phase::Race { t } => t,
@@ -232,10 +307,16 @@ fn render_lines(week_dir: &Path, cfg: &VideoConfig, fmt: Format, opts: &RenderOp
         };
         let frame = tracker.step(&ds, t, dt);
         lines.paint(&mut pm, &frame, true);
-        if let Some((i, a)) = caption_fade.step(crate::events::active(&events, t), dt) {
+        let ev = crate::events::active(&events, t);
+        if ev.is_some() && ev != last_caption {
+            enc.cue(crate::sound::Sfx::Pop);
+        }
+        last_caption = ev;
+        if let Some((i, a)) = caption_fade.step(ev, dt) {
             cards.paint_caption(&mut pm, i, a);
         }
         cards.paint_card(&mut pm, &phase);
+        cards.paint_hook(&mut pm, &hook, f as f32 / fps as f32);
         enc.write_frame(pm.data())?;
         if total >= 10 && f % (total / 10) == 0 {
             eprintln!("{name}: {}%", f * 100 / total);
@@ -306,19 +387,41 @@ pub fn render(week_dir: &Path, fmt: Format, opts: &RenderOpts) -> Result<PathBuf
     let mut enc = Encoder::start(&out, layout.width, layout.height, fps, audio)?;
     let total = tl.frame_count();
     let dt = 1.0 / fps as f64;
+    let hold_at = hold_seconds(total, fps, |f| tl.phase_at(f));
+    let mut prev: Option<Phase> = None;
+    let (mut last_caption, mut last_leader) = (None, None);
+    let mut leader_since: Option<f64> = None;
+    let hook = hook_text(&cfg, fmt, Some(format!("{:.0}", tl.end.floor())));
     for f in 0..total {
         let phase = tl.phase_at(f);
+        phase_cues(&mut enc, prev.as_ref(), &phase, hold_at);
+        prev = Some(phase);
         let year = match phase {
             Phase::Intro { .. } => tl.start,
             Phase::Race { t } => t,
             Phase::Hold | Phase::End { .. } => tl.end,
         };
         let fs = tracker.step(&ds, year, dt);
+        let secs = f as f64 / fps as f64;
+        if matches!(phase, Phase::Race { .. }) && last_leader.is_some() && fs.leader != last_leader && secs > 1.0 {
+            // a new #1: chime + swoosh + flash on the bar
+            enc.cue(crate::sound::Sfx::Ding);
+            enc.cue(crate::sound::Sfx::Whoosh);
+            leader_since = Some(secs);
+        }
+        last_leader = fs.leader;
+        let ev = crate::events::active(&events, year);
+        if ev.is_some() && ev != last_caption {
+            enc.cue(crate::sound::Sfx::Pop);
+        }
+        last_caption = ev;
         let ov = Overlay {
-            caption: caption_fade.step(crate::events::active(&events, year), dt),
+            caption: caption_fade.step(ev, dt),
             leader: leader_fade.step(fs.leader, dt),
+            new_leader: leader_since.map(|t0| (secs - t0) as f32),
         };
         painter.paint_with(&mut pm, &phase, &fs, &ov);
+        painter.paint_hook(&mut pm, &hook, secs as f32);
         enc.write_frame(pm.data())?;
         if total >= 10 && f % (total / 10) == 0 {
             eprintln!("{name}: {}%", f * 100 / total);
@@ -348,6 +451,19 @@ mod tests {
     }
 
     #[test]
+    fn style_folder_wins_over_shared_tracks() {
+        let dir = crate::testutil::temp_week("x\n");
+        let music = dir.join("music");
+        std::fs::create_dir_all(music.join("quiz")).unwrap();
+        std::fs::write(music.join("shared.mp3"), "").unwrap();
+        std::fs::write(music.join("quiz/upbeat.mp3"), "").unwrap();
+        let quiz = VideoConfig { style: Style::Quiz, ..Default::default() };
+        assert_eq!(pick_music(&quiz, &dir, &music), Some(music.join("quiz/upbeat.mp3")));
+        let race = VideoConfig { title: "x".into(), ..Default::default() };
+        assert_eq!(pick_music(&race, &dir, &music), Some(music.join("shared.mp3")));
+    }
+
+    #[test]
     fn explicit_music_resolves_against_week() {
         let dir = crate::testutil::temp_week("x\n");
         let cfg = VideoConfig { music: Some("song.mp3".into()), ..Default::default() };
@@ -364,7 +480,7 @@ mod tests {
     fn effective_top_n_defaults_and_overrides() {
         let cfg = VideoConfig::default();
         let opts = RenderOpts::default();
-        assert_eq!(effective_top_n(&cfg, Format::Short, &opts).unwrap(), 12);
+        assert_eq!(effective_top_n(&cfg, Format::Short, &opts).unwrap(), 8);
         assert_eq!(effective_top_n(&cfg, Format::Main, &opts).unwrap(), 10);
         let opts = RenderOpts { bars: Some(15), short_bars: Some(9), ..Default::default() };
         assert_eq!(effective_top_n(&cfg, Format::Short, &opts).unwrap(), 9);
