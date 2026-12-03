@@ -349,3 +349,22 @@ everything tonight: `systemctl --user stop n8n`.
 - Every Monday the nightly run sends "📈 Before vs after the new Shorts":
   views per Short at the 2-day check and % watched, before and after
   2026-12-04 (`views.CHANGE`). Read-only.
+
+## Top-10 countdown (built, switched off)
+
+`style = "countdown"` in `video.toml` renders `pillars.csv` as a 38-second
+countdown: the 10 largest values from #10 to #1, each with picture, name and
+value, the earlier ranks stacking up below, a beat of suspense before #1.
+Shorts only. Try one by hand: copy a pillars video folder, change `style`, then
+`target/release/barrace render <dir> --format short`.
+
+To let the nightly run use it: `BARRACE_COUNTDOWN=on` in `~/.config/barrace/env`
+(then restart n8n and the bot). Research then turns ranking-type `pillars`
+topics into countdowns and keeps the pillar walk for records over time. Stats
+and the weekly comparison count them as style `countdown`.
+
+## More bot commands
+
+`/schedule` (what goes public next, with Studio links), `/skip <words>` (remove
+a waiting topic; logged in `videos/growth/dropped.csv`), `/report` (the Monday
+before/after comparison, any day).

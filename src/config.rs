@@ -144,6 +144,8 @@ pub enum Style {
     Lines,
     /// Flag / capital quiz Short (quiz.csv, made by automation/quiz.py).
     Quiz,
+    /// Top-10 countdown Short, #10 to #1 (pillars.csv, ranked by value).
+    Countdown,
 }
 
 /// Visual look of the line chart.

@@ -1,5 +1,6 @@
 mod camera;
 mod config;
+mod countdown;
 mod data;
 mod draw;
 mod encode;
@@ -86,7 +87,7 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Cmd::Validate { dir } => {
             let r = validate::run(&dir)?;
             println!("items: {}", r.items);
-            if r.style == config::Style::Pillars {
+            if r.style == config::Style::Pillars || r.style == config::Style::Countdown {
                 println!("pillars: {}", r.items);
             } else if r.style == config::Style::Quiz {
                 println!("questions: {}", r.items);

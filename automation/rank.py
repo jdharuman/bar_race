@@ -14,7 +14,7 @@ import re
 from pathlib import Path
 from statistics import median
 
-GRAPH = ("race", "pillars", "stocks", "compare")
+GRAPH = ("race", "pillars", "stocks", "compare", "countdown")
 FRONT = 10          # rows at the top of the file (scout, growth, sequels) keep their place
 HIT = 2.0           # a Short with this many times the usual 2-day views gets sequels
 SEQUELS = 3

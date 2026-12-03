@@ -52,6 +52,12 @@ def main_on() -> bool:
     return os.environ.get("BARRACE_MAIN", "").lower() == "on"
 
 
+def countdown_on() -> bool:
+    """BARRACE_COUNTDOWN=on: research may turn a ranking `pillars` topic into a top-10
+    countdown Short (video.toml `style = "countdown"`). Off: pillars stay pillar walks."""
+    return os.environ.get("BARRACE_COUNTDOWN", "").lower() == "on"
+
+
 PAUSE = ".paused"  # videos/.paused: the bot's /pause; /resume removes it
 
 
@@ -364,6 +370,8 @@ def claude_cmd(d: Path, root: Path) -> list[str]:
         f"Read .claude/skills/barrace-research/SKILL.md and follow it exactly to research "
         f"the topic in {d}/topic.json and write every output file into {d}. "
         f"The barrace binary is {bb}. Finish only when `{bb} validate {d}` reports no errors."
+        + (" Countdown is switched ON (see 'Countdown' in the skill)." if countdown_on()
+           else " Countdown is switched OFF: never write style = \"countdown\".")
     )
     tools = ["Read", f"Write(/{d}/**)", f"Edit(/{d}/**)", "Glob", "Grep", "WebSearch",
              "WebFetch", "Bash(curl:*)", "Bash(uv run:*)", "Bash(yt-dlp:*)",

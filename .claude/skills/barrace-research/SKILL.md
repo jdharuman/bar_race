@@ -350,3 +350,19 @@ topic and write these files instead of data.csv/pillars.csv:
   then the sources; 6–10 tags.
 - `research_notes.md`: each question, its answer and the source URL.
 - `barrace validate <dir>` must pass.
+
+## Countdown (only when your prompt says it is switched ON)
+
+A `pillars` topic that is a **ranking of today's biggest/most/fastest** (`Most
+Goals in a World Cup`, `Richest People in the World Today`, `Fastest Trains`)
+can be shown as a top-10 countdown instead of the pillar walk: #10 to #1, one
+at a time, #1 revealed last. Use it for rankings with at least 10 rows where
+#1 is not obvious from the title. Keep the pillar walk for records over time
+(`Tallest Building Ever, record by record`, `X each year`) and for fewer than
+10 rows.
+
+Same files as pillars; in `video.toml` write `style = "countdown"`. The
+renderer takes the 10 largest `value`s, so the ranking must be by `value`.
+Each of those 10 rows should have an image when a free one exists (rule 3),
+a `name` ≤ 24 characters and a short `label`/`detail` (country, club, year).
+`hook` as for any Short (`Who is #1?` is fine here).

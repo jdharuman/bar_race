@@ -120,7 +120,7 @@ def check(root: Path, today: date, fetch_fn=fetch, notify=None, now=None) -> int
 # ---- weekly before/after report ----
 
 CHANGE = date(2026, 12, 4)  # first night of the new Shorts (hook, 38 s, sound, ranked topics)
-GRAPH = ("race", "pillars", "stocks", "compare")
+GRAPH = ("race", "pillars", "stocks", "compare", "countdown")
 
 
 def _avg(xs) -> float | None:

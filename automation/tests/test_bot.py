@@ -336,3 +336,33 @@ def test_scheduled_lists_only_uploads_still_ahead(tmp_path):
         (d / "topic.json").write_text(json.dumps({"row": {"title": name.upper()}}))
     ahead = daily.scheduled(tmp_path, datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc))
     assert [(t, url) for t, _, url in ahead] == [("B", "https://studio.youtube.com/video/id-b/edit")]
+
+
+def _bot(tmp_path):
+    b = bot.Bot.__new__(bot.Bot)
+    b.root = tmp_path
+    b.today = lambda: date(2026, 12, 4)
+    return b
+
+
+def test_skip_removes_one_topic_and_asks_when_unclear(tmp_path):
+    rows = [{"style": "pillars", "title": "Fastest Trains in the World"},
+            {"style": "race", "title": "Fastest Cars by Year"},
+            {"style": "quiz", "title": "Guess the Flag: Europe #9"}]
+    daily.write_rows(tmp_path / "topics.csv", daily.TOPIC_COLS, rows)
+    b = _bot(tmp_path)
+    assert "Which topic?" in b.skip("")
+    assert "More than one" in b.skip("fastest")
+    assert "No waiting topic" in b.skip("guess the flag")  # quizzes are not skipped this way
+    assert b.skip("Fastest  trains").startswith("🗑 Removed from the list: Fastest Trains in the World")
+    assert [r["title"] for r in daily.read_rows(tmp_path / "topics.csv")] == [
+        "Fastest Cars by Year", "Guess the Flag: Europe #9"]
+    assert "Fastest Trains" in (tmp_path / "videos" / "growth" / "dropped.csv").read_text()
+
+
+def test_countdown_is_off_unless_switched_on(tmp_path, monkeypatch):
+    monkeypatch.delenv("BARRACE_COUNTDOWN", raising=False)
+    assert not daily.countdown_on()
+    assert "switched OFF" in daily.claude_cmd(tmp_path, tmp_path)[2]
+    monkeypatch.setenv("BARRACE_COUNTDOWN", "on")
+    assert "switched ON" in daily.claude_cmd(tmp_path, tmp_path)[2]

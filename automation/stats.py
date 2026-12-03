@@ -43,6 +43,19 @@ def _creds():
     return creds
 
 
+def _style(row: dict) -> str:
+    """The row's style; a pillars topic rendered as a countdown counts as "countdown"."""
+    style = (row.get("style") or "").lower()
+    if style == "pillars" and row.get("folder"):
+        try:
+            toml = (Path(row["folder"]) / "video.toml").read_text()
+        except OSError:
+            return style
+        if any(line.replace(" ", "").startswith('style="countdown"') for line in toml.splitlines()):
+            return "countdown"
+    return style
+
+
 def kinds(root: Path) -> dict[str, tuple[str, str]]:
     """video id -> (kind, style) from the local logs: kind is short/main."""
     out = {}
@@ -54,7 +67,7 @@ def kinds(root: Path) -> dict[str, tuple[str, str]]:
         for r in rows:
             for k in ("short", "main"):
                 if vid := r.get(f"{k}_video_id"):
-                    out[vid] = (k, (r.get("style") or "").lower())
+                    out[vid] = (k, _style(r))
     return out
 
 

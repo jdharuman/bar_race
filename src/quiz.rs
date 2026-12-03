@@ -141,12 +141,12 @@ fn image_box(w: f32, h: f32, with_prompt: bool) -> (f32, f32, f32, f32) {
     }
 }
 
-fn smooth(x: f64) -> f32 {
+pub(crate) fn smooth(x: f64) -> f32 {
     let x = x.clamp(0.0, 1.0) as f32;
     x * x * (3.0 - 2.0 * x)
 }
 
-fn ease_out_back(x: f64) -> f32 {
+pub(crate) fn ease_out_back(x: f64) -> f32 {
     let x = x.clamp(0.0, 1.0) as f32;
     let (c1, c3) = (1.70158, 2.70158);
     1.0 + c3 * (x - 1.0).powi(3) + c1 * (x - 1.0).powi(2)
@@ -174,7 +174,7 @@ fn load_fitted(path: &Path, bw: f32, bh: f32) -> Result<Pixmap> {
     Ok(out)
 }
 
-fn background(w: u32, h: u32) -> Pixmap {
+pub(crate) fn background(w: u32, h: u32) -> Pixmap {
     let mut pm = Pixmap::new(w, h).unwrap();
     let shader = LinearGradient::new(
         Point::from_xy(0.0, 0.0),
@@ -220,7 +220,7 @@ fn arc(cx: f32, cy: f32, r: f32, a0: f32, sweep: f32) -> Option<tiny_skia::Path>
     pb.finish()
 }
 
-fn stroke(pm: &mut Pixmap, path: &tiny_skia::Path, c: Color, width: f32) {
+pub(crate) fn stroke(pm: &mut Pixmap, path: &tiny_skia::Path, c: Color, width: f32) {
     let mut paint = Paint::default();
     paint.set_color(c);
     paint.anti_alias = true;

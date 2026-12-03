@@ -26,6 +26,14 @@ pub fn run(week_dir: &Path) -> Result<Report> {
     let pillars_files = week_dir.join("pillars.csv").exists() && !week_dir.join("data.csv").exists();
     match &cfg {
         Some(c) if c.style == Style::Pillars => return run_pillars(week_dir, c.clone(), vec![]),
+        Some(c) if c.style == Style::Countdown => {
+            let mut r = run_pillars(week_dir, c.clone(), vec![])?;
+            if r.items < crate::countdown::MIN_ITEMS {
+                r.errors.push(format!("a countdown needs at least {} rows in pillars.csv (got {})", crate::countdown::MIN_ITEMS, r.items));
+            }
+            r.style = Style::Countdown;
+            return Ok(r);
+        }
         Some(c) if c.style == Style::Quiz => return run_quiz(week_dir, c.reviewed),
         None if pillars_files => return run_pillars(week_dir, VideoConfig::default(), cfg_err.into_iter().collect()),
         _ => {}

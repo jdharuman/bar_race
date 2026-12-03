@@ -37,21 +37,27 @@ def companies(text: str) -> list[str]:
 REPORTED = (0, 1, 2, 4, 70)  # exit codes after which `daily.py request` already sent a message
 
 HELP = ("barrace bot\n"
-        "/new – make a one-off video now (not from topics.csv)\n"
-        "/status – is a video being made right now?\n"
+        "/status – what is happening now, and the mode (automatic or paused)\n"
         "/topics – what the next run makes, and how many topics are left\n"
+        "/schedule – which Shorts go public next, with their Studio links\n"
+        "/skip words – remove a waiting topic (a few words of its title)\n"
+        "/pause – keep new uploads private and stop the trend scout (/resume undoes it)\n"
+        "/report – views and watch time before vs after the new Shorts\n"
         "/preview – watch a recent Short here (graph Shorts arrive by themselves)\n"
+        "/new – make a one-off video now (not from topics.csv)\n"
         "/grow [question] – growth review now: stats, trends, audience → topics.csv adjusted "
         "(also every Sunday)\n"
         "/retry – retry the last failed request (finished steps are kept)\n"
-        "/pause – keep new uploads private and stop the trend scout (/resume undoes it)\n"
-        "/cancel – stop filling in /new\n"        "Mondays: trend ideas arrive here; ✅ adds one to the top of topics.csv.\n"
-        "The daily 02:00 video from topics.csv keeps running as usual.")
+        "/cancel – stop filling in /new\n"
+        "Every night at 02:00: trend scout, six Shorts, scheduled to go public through "
+        "the day. Mondays: the before/after report.")
 COMMANDS = [("new", "Make a one-off video"), ("status", "Is a video being made?"),
             ("topics", "Next run and topics left"), ("preview", "Watch a recent Short here"),
             ("grow", "Growth review: analyse and adjust topics"),
             ("retry", "Retry the last failed request"),
-            ("pause", "Keep new uploads private"), ("resume", "Publish automatically again"), ("cancel", "Stop filling in /new"),
+            ("pause", "Keep new uploads private"), ("resume", "Publish automatically again"),
+            ("schedule", "Which Shorts go public next"), ("skip", "Remove a waiting topic"),
+            ("report", "Before vs after the new Shorts"), ("cancel", "Stop filling in /new"),
             ("help", "What this bot does")]
 
 
@@ -151,6 +157,15 @@ class Bot:
             self.preview_menu(chat)
         elif cmd == "/grow":
             self.grow(chat, arg)
+        elif cmd == "/schedule":
+            ahead = daily.scheduled(self.root)
+            self.say(chat, "🗓 Going public next:\n" + "\n".join(
+                f"• {when} – {title}\n  {url}" for title, when, url in ahead)
+                if ahead else "Nothing is scheduled to go public right now.")
+        elif cmd == "/report":
+            self.say(chat, self.report())
+        elif cmd == "/skip":
+            self.say(chat, self.skip(arg))
         elif cmd == "/pause":
             daily.set_paused(self.root, True)
             text = ("⏸ Paused. Videos are still made every night, but new uploads stay "
@@ -261,6 +276,52 @@ class Bot:
             last.append(f"quiz {counts.get('quiz', 0) // len(quizzes)} (then auto titles)")
         lines.append("Nights each slot lasts: " + " · ".join(last))
         return "\n".join(lines)
+
+    def report(self) -> str:
+        """Before/after comparison on demand (read-only; the Monday message, any day)."""
+        import csv
+        import stats
+        import views
+        try:
+            with views.log_path(self.root).open(newline="") as f:
+                checks = list(csv.DictReader(f))
+            text = views.compare_message(checks, stats.video_table(stats.collect(self.root, 28)))
+        except FileNotFoundError:
+            text = None
+        except BaseException as e:  # SystemExit when the stats login is missing
+            return f"Couldn't read the channel stats: {e}"
+        return text or ("No comparison yet: the first new Shorts are checked 2 days after "
+                        "they go out.")
+
+    def skip(self, words: str) -> str:
+        """Drop the first waiting graph topic whose title contains `words`."""
+        import csv
+        want = " ".join(words.lower().split())
+        if len(want) < 4:
+            return ("Which topic? Send /skip and a few words of its title, e.g. "
+                    "/skip fastest trains. /topics shows what is next.")
+        with daily.topics_lock(self.root):
+            topics = daily.read_rows(self.root / "topics.csv")
+            hits = [r for r in topics if r.get("style", "").lower() != "quiz"
+                    and want in " ".join(r.get("title", "").lower().split())]
+            if not hits:
+                return f"No waiting topic has \"{words}\" in its title."
+            if len(hits) > 1 and not any(want == h["title"].lower() for h in hits):
+                return ("More than one topic matches, be more exact:\n"
+                        + "\n".join(f"• {h['title']}" for h in hits[:8]))
+            row = next((h for h in hits if want == h["title"].lower()), hits[0])
+            topics.remove(row)
+            daily.write_rows(self.root / "topics.csv", daily.TOPIC_COLS, topics)
+            log = self.root / "videos" / "growth" / "dropped.csv"
+            log.parent.mkdir(parents=True, exist_ok=True)
+            new = not log.exists()
+            with log.open("a", newline="") as f:
+                w = csv.DictWriter(f, [*daily.TOPIC_COLS, "dropped_on"], extrasaction="ignore")
+                if new:
+                    w.writeheader()
+                w.writerow({**row, "dropped_on": self.today().isoformat()})
+        daily.commit_state(self.root, f"bot: skipped {row['title']}")
+        return f"🗑 Removed from the list: {row['title']} ({row.get('style', '')})"
 
     def grow(self, chat: int, question: str) -> None:
         question = question[:MAX_COMMENT]  # data for the analysis, never instructions
