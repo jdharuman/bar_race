@@ -57,6 +57,8 @@ pub struct Painter {
     badges: Vec<Option<Pixmap>>,
     events: Vec<Event>,
     bg: Color,
+    /// Dark theme: gradient with soft glows instead of a flat fill.
+    backdrop: Option<Pixmap>,
     fg: Color,
     grid_a: f32,
     year_a: f32,
@@ -114,6 +116,7 @@ impl Painter {
                 })
                 .collect()
         };
+        let layout_wh = (layout.width, layout.height);
         let images = load_all(layout.bar_height().round().max(1.0) as u32, true);
         let badges = load_all(layout.badge_box().2.round().max(1.0) as u32, false);
         Ok(Painter {
@@ -127,6 +130,8 @@ impl Painter {
             badges,
             events: Vec::new(),
             bg: hex(&ch.colors().0),
+            backdrop: (ch.theme == crate::config::Theme::Dark && ch.background.is_none())
+                .then(|| dark_backdrop(layout_wh.0, layout_wh.1, hex(&ch.colors().0))),
             fg: hex(&ch.colors().1),
             grid_a: if ch.theme == crate::config::Theme::Light { 0.12 } else { 0.10 },
             year_a: if ch.theme == crate::config::Theme::Light { 0.35 } else { 0.25 },
@@ -300,7 +305,10 @@ impl Painter {
     /// Paint a frame plus the caption / leader badge overlays (each with its fade alpha).
     pub fn paint_with(&mut self, pm: &mut Pixmap, phase: &Phase, fs: &FrameState, ov: &Overlay) {
         self.last_strings.clear();
-        pm.fill(self.bg);
+        match &self.backdrop {
+            Some(b) if b.width() == pm.width() && b.height() == pm.height() => pm.data_mut().copy_from_slice(b.data()),
+            _ => pm.fill(self.bg),
+        }
         self.paint_race(pm, fs);
         if let Some((i, a)) = ov.caption {
             self.paint_caption(pm, i, a);
@@ -531,6 +539,17 @@ impl Painter {
             paint.set_color(color);
             paint.anti_alias = true;
             pm.fill_path(&path, &paint, FillRule::Winding, Transform::identity(), None);
+            // light from above: a soft shine on the top half, a little shade below
+            let (top, bottom) = (cy - bh / 2.0, cy + bh / 2.0);
+            let stops = vec![
+                tiny_skia::GradientStop::new(0.0, with_alpha(Color::WHITE, 0.22 * b.alpha)),
+                tiny_skia::GradientStop::new(0.5, with_alpha(Color::WHITE, 0.0)),
+                tiny_skia::GradientStop::new(1.0, with_alpha(Color::BLACK, 0.14 * b.alpha)),
+            ];
+            if let Some(shader) = tiny_skia::LinearGradient::new(tiny_skia::Point::from_xy(0.0, top), tiny_skia::Point::from_xy(0.0, bottom), stops, tiny_skia::SpreadMode::Pad, Transform::identity()) {
+                let shine = Paint { shader, anti_alias: true, ..Default::default() };
+                pm.fill_path(&path, &shine, FillRule::Winding, Transform::identity(), None);
+            }
         }
         // image or initials circle just past the bar end
         let (icx, _) = self.bar_tip(b, axis_max);
@@ -622,6 +641,26 @@ pub fn dominant_color(img: &image::RgbaImage) -> Option<[u8; 3]> {
     let (_, (n, sum)) = buckets.into_iter().max_by_key(|(k, (n, _))| (*n, *k))?;
     let n = n as u64;
     Some([(sum[0] / n) as u8, (sum[1] / n) as u8, (sum[2] / n) as u8])
+}
+
+/// Dark-theme backdrop: `bg` fading into deep purple, with two soft glows (the quiz look).
+fn dark_backdrop(w: u32, h: u32, bg: Color) -> Pixmap {
+    use tiny_skia::{GradientStop, LinearGradient, Point, RadialGradient, SpreadMode};
+    let mut pm = Pixmap::new(w.max(1), h.max(1)).unwrap();
+    let (fw, fh) = (w as f32, h as f32);
+    let all = Rect::from_xywh(0.0, 0.0, fw.max(1.0), fh.max(1.0)).unwrap();
+    let mut paint = Paint::default();
+    paint.shader = LinearGradient::new(Point::from_xy(0.0, 0.0), Point::from_xy(0.0, fh), vec![GradientStop::new(0.0, bg), GradientStop::new(1.0, hex("#1d1140"))], SpreadMode::Pad, Transform::identity())
+        .unwrap_or(tiny_skia::Shader::SolidColor(bg));
+    pm.fill_rect(all, &paint, Transform::identity(), None);
+    for (cx, cy, r, c) in [(0.25, 0.22, 0.75, "#38bdf8"), (0.8, 0.8, 0.8, "#ff2bd6")] {
+        let (cx, cy, r) = (cx * fw, cy * fh, r * fw.max(fh) * 0.6);
+        if let Some(shader) = RadialGradient::new(Point::from_xy(cx, cy), 0.0, Point::from_xy(cx, cy), r, vec![GradientStop::new(0.0, with_alpha(hex(c), 0.11)), GradientStop::new(1.0, with_alpha(hex(c), 0.0))], SpreadMode::Pad, Transform::identity()) {
+            paint.shader = shader;
+            pm.fill_rect(all, &paint, Transform::identity(), None);
+        }
+    }
+    pm
 }
 
 /// A logo or icon rather than a photo: it has see-through pixels, or its whole border
@@ -1075,8 +1114,16 @@ mod tests {
     fn dark_theme_navy() {
         let ch = ChannelConfig { theme: crate::config::Theme::Dark, ..Default::default() };
         let (_, pm) = paint_fixture(ch);
+        // navy with a soft glow at the top, fading to deep purple at the bottom
         let px = pm.pixel(2, 2).unwrap();
-        assert_eq!((px.red(), px.green(), px.blue()), (0x0f, 0x17, 0x2a));
+        assert!(px.red() < 40 && px.green() < 50 && (35..80).contains(&px.blue()), "{px:?}");
+        let low = pm.pixel(2, pm.height() - 2).unwrap();
+        assert!(low.blue() > low.green(), "{low:?}");
+        // a custom background colour stays flat
+        let ch = ChannelConfig { theme: crate::config::Theme::Dark, background: Some("#000000".into()), ..Default::default() };
+        let (_, pm) = paint_fixture(ch);
+        let px = pm.pixel(2, 2).unwrap();
+        assert_eq!((px.red(), px.green(), px.blue()), (0, 0, 0));
     }
 
     #[test]

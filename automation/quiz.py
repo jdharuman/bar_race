@@ -187,7 +187,11 @@ def build(title: str, n_questions: int = QUESTIONS) -> tuple[str, str, list[dict
         wrong = smaller_answers(e, everyone, rng) if kind == "bigger" else wrong_answers(e, entries, rng, hard)
         choices = [e["answer"], *wrong]
         rng.shuffle(choices)
-        qs.append({**e, "choices": choices, "correct": choices.index(e["answer"]) + 1})
+        q = {**e, "choices": choices, "correct": choices.index(e["answer"]) + 1}
+        if kind == "bigger":  # each country's flag sits next to its name
+            iso = {x["answer"]: x["key"] for x in everyone}
+            q["choice_images"] = [iso[c] for c in choices]
+        qs.append(q)
     return kind, cat, qs
 
 
@@ -321,14 +325,16 @@ def generate(root: Path, d: Path, title: str, fetch=fetch_flag) -> None:
     flags = d / "flags"
     flags.mkdir(parents=True, exist_ok=True)
     for q in qs:
-        if q["image"]:
-            fetch(q["image"], flags / f"{q['image']}.png", root / "videos" / "flagcache")
+        for iso2 in [q["image"], *q.get("choice_images", [])]:
+            if iso2:
+                fetch(iso2, flags / f"{iso2}.png", root / "videos" / "flagcache")
     with (d / "quiz.csv").open("w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        w.writerow(["image", "prompt", "a", "b", "c", "d", "answer", "fact"])
+        w.writerow(["image", "prompt", "a", "b", "c", "d", "answer", "fact", "ia", "ib", "ic", "id"])
         for q in qs:
             w.writerow([f"flags/{q['image']}.png" if q["image"] else "", q["prompt"],
-                        *q["choices"], q["correct"], q["fact"]])
+                        *q["choices"], q["correct"], q["fact"],
+                        *[f"flags/{c}.png" if c else "" for c in q.get("choice_images", [""] * 4)]])
     (d / "video.toml").write_text(
         f"style = \"quiz\"\ntitle = {_toml_str(name)}\nsubtitle = {_toml_str(sub)}\n"
         "reviewed = true  # generated from bundled, sourced data\n")

@@ -368,3 +368,15 @@ and the weekly comparison count them as style `countdown`.
 `/schedule` (what goes public next, with Studio links), `/skip <words>` (remove
 a waiting topic; logged in `videos/growth/dropped.csv`), `/report` (the Monday
 before/after comparison, any day).
+
+## Look and sound, second pass (2026-12-04)
+
+- Race: gradient backdrop with soft glows (dark theme without a custom
+  `background`), a light shine on the bars.
+- Pillars: about two pillars across in a Short (bigger text), the pillar in
+  focus centred, a gold "#1" badge on the largest value.
+- Stocks: only real logos are shown at the line heads; photos become initials
+  in the line colour. Bigger line labels.
+- "Which Is Bigger": each choice shows its country's flag (`quiz.csv` columns
+  `ia`–`id`, optional small picture per choice, usable by researched quizzes too).
+- Sound: chimes, pops and whooshes rotate through three variants.

@@ -28,6 +28,8 @@ pub struct Question {
     /// 0-based index of the right choice.
     pub answer: usize,
     pub fact: String,
+    /// Optional small picture per choice (columns ia–id), e.g. each country's flag.
+    pub choice_images: [Option<PathBuf>; 4],
 }
 
 /// Read quiz.csv. Returns the usable questions and every problem found.
@@ -71,7 +73,12 @@ pub fn load(dir: &Path) -> Result<(Vec<Question>, Vec<String>)> {
             errors.push(format!("quiz.csv line {line}: needs an image or a prompt"));
             continue;
         }
-        qs.push(Question { image, prompt: get("prompt"), choices, answer: answer - 1, fact: get("fact") });
+        let choice_images = ["ia", "ib", "ic", "id"].map(|k| Some(get(k)).filter(|s| !s.is_empty()).map(|s| dir.join(s)));
+        if let Some(p) = choice_images.iter().flatten().find(|p| !p.exists()) {
+            errors.push(format!("quiz.csv line {line}: image not found: {}", p.display()));
+            continue;
+        }
+        qs.push(Question { image, prompt: get("prompt"), choices, answer: answer - 1, fact: get("fact"), choice_images });
     }
     if qs.len() + errors.len() == 0 {
         errors.push("quiz.csv has no questions".into());
@@ -129,6 +136,8 @@ pub struct QuizPainter {
     qs: Vec<Question>,
     /// Prompt image per question, rounded and scaled to fit its box.
     images: Vec<Option<Pixmap>>,
+    /// Small picture per choice, fitted to the choice button.
+    choice_imgs: Vec<[Option<Pixmap>; 4]>,
     bg: Pixmap,
 }
 
@@ -252,7 +261,19 @@ impl QuizPainter {
                 .transpose()
             })
             .collect::<Result<Vec<_>>>()?;
+        let (cw, chh) = (0.068 * fh * 1.15, 0.068 * fh * 0.62);
+        let mut choice_imgs = Vec::new();
+        for q in &qs {
+            let mut four: [Option<Pixmap>; 4] = [None, None, None, None];
+            for (k, p) in q.choice_images.iter().enumerate() {
+                if let Some(p) = p {
+                    four[k] = Some(load_fitted(p, cw, chh)?);
+                }
+            }
+            choice_imgs.push(four);
+        }
         Ok(QuizPainter {
+            choice_imgs,
             w: fw,
             h: fh,
             text: Text::new(),
@@ -393,7 +414,15 @@ impl QuizPainter {
             let letter = ["A", "B", "C", "D"][k];
             self.txt(pm, letter, bx, by, br * 1.15, true, with_alpha(hex("#0a0f2c"), a), Align::Center);
             let tx = bx + br + 0.03 * w;
-            let s = self.fit(&q.choices[k], 0.048 * w, true, rx + rw - tx - 0.03 * w);
+            let mut right = rx + rw - 0.03 * w;
+            if let Some(img) = self.choice_imgs[i][k].as_ref() {
+                let (iw, ih) = (img.width() as f32, img.height() as f32);
+                let (ix, iy) = (rx + rw - iw - rh * 0.28, ry + (rh - ih) / 2.0);
+                let paint = PixmapPaint { opacity: a.max(if correct && reveal.is_some() { 1.0 } else { 0.0 }), ..Default::default() };
+                pm.draw_pixmap(ix.round() as i32, iy.round() as i32, img.as_ref(), &paint, Transform::identity(), None);
+                right = ix - 0.02 * w;
+            }
+            let s = self.fit(&q.choices[k], 0.048 * w, true, right - tx);
             let c = if correct && reveal.is_some() { Color::WHITE } else { with_alpha(Color::WHITE, a) };
             self.txt(pm, &q.choices[k].clone(), tx, by, s, true, c, Align::Left);
         }

@@ -62,7 +62,7 @@ impl Layout {
             bar_gap: 0.2,
             title_pos: (0.06 * w, 0.065 * h),
             title_size: 0.032 * h,
-            subtitle_size: 0.018 * h,
+            subtitle_size: 0.02 * h,
             label_size: if top_n <= 8 { 0.021 * h } else { 0.0165 * h },
             year_size: 0.09 * h,
             portrait: true,

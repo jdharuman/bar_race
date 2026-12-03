@@ -27,8 +27,8 @@ impl Camera {
         let (w, h) = (width as f32, height as f32);
         let (dist, eye_y) = (5.5, 1.1);
         let (focal, base_y) = if portrait {
-            // ~3 pillars across: screen spacing = width / 2.8
-            (w / 2.8 * dist / SPACING, 0.80 * h)
+            // ~2 pillars across, so names and values are readable on a phone
+            (w / 2.0 * dist / SPACING, 0.80 * h)
         } else {
             // tallest local pillar + photo spans 0.82 of the height
             (0.82 * h * dist / (TARGET_H + PHOTO_H), 0.88 * h)
@@ -48,7 +48,8 @@ impl Camera {
 
 /// Camera x that puts pillar position `p` a little left of centre.
 pub fn focus_x(p: f64, portrait: bool) -> f32 {
-    p as f32 * SPACING + if portrait { 0.4 } else { 0.9 }
+    // portrait: the pillar in focus is centred and whole; its neighbours peek in
+    p as f32 * SPACING + if portrait { 0.0 } else { 0.9 }
 }
 
 /// 0..1 → 0..1: constant speed with short quadratic ease-in/out at both ends.

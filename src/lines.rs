@@ -79,6 +79,7 @@ pub fn layout(scale: f32, portrait: bool) -> Layout {
         (l.chart_left, l.chart_top, l.chart_right, l.chart_bottom) = (0.13 * w, 0.20 * h, 0.64 * w, 0.68 * h);
         // below the chart but above YouTube's own title overlay (bottom ~18%)
         l.caption_at = Some((0.06 * w, 0.725 * h, 0.88 * w, 0.085 * h));
+        l.label_size = 0.0195 * h;
     } else {
         (l.chart_left, l.chart_top, l.chart_right, l.chart_bottom) = (0.08 * w, 0.20 * h, 0.75 * w, 0.86 * h);
         l.caption_at = Some((0.10 * w, 0.215 * h, 0.38 * w, 0.16 * h));
@@ -213,6 +214,11 @@ impl LinePainter {
             .iter()
             .map(|it| {
                 let p = it.image.as_ref()?;
+                // stocks: a photo (a car, a building) in a small circle says nothing;
+                // only real logos are shown, the rest get initials in the line colour
+                if cfg.rebase.is_some() && !image::open(p).map(|im| crate::draw::is_logo(&im.to_rgba8())).unwrap_or(false) {
+                    return None;
+                }
                 load_circle_image(p, head_d as u32)
                     .map_err(|e| eprintln!("warning: image {}: {e:#}; using initials", p.display()))
                     .ok()

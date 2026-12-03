@@ -333,6 +333,9 @@ topic and write these files instead of data.csv/pillars.csv:
     right. `answer` = 1–4, the right one; spread the right answers over 1–4.
   - `fact`: ≤ 38 characters, shown with the answer and **true and sourced**
     (`Brazil: 5 titles`, `From Naples, Italy`).
+  - `ia`, `ib`, `ic`, `id`: optional small picture shown inside choice a–d (a
+    flag next to a country name); same image rules, and only when all four
+    choices of the question have one.
   - `image`: optional, a file in `images/` under the image rules of CLAUDE.md
     rule 3 (free licence on Wikimedia Commons, recorded in `images/credits.csv`).
     Never a club or company logo, never a photo you can't license; when in

@@ -200,9 +200,14 @@ impl WalkPainter {
         for &i in &vis {
             self.paint_reflection(pm, &cam, i, scale);
         }
+        // the record holder (largest value; the last one on ties) wears the "#1" badge
+        let best = (0..self.rows.len()).max_by(|&a, &b| self.rows[a].value.total_cmp(&self.rows[b].value));
         for &i in &vis {
             self.paint_pillar(pm, &cam, i, scale);
             self.paint_plate_and_photo(pm, i, p, scale);
+            if Some(i) == best && self.rows.len() > 1 {
+                self.paint_crown(pm, i, p, scale);
+            }
         }
         let title = self.cfg.title.clone();
         if !title.is_empty() {
@@ -251,25 +256,25 @@ impl WalkPainter {
         let inner = fw * 0.84;
         let cx = x + fw / 2.0;
         // dark panel: name + value
-        let (py, ph) = (y + fw * 0.05, fw * 0.27);
+        let (py, ph) = (y + fw * 0.05, fw * 0.31);
         if let Some(r) = Rect::from_xywh(x + fw * 0.08, py, inner, ph) {
             let mut paint = Paint::default();
             paint.set_color(hex(PLATE));
             pm.fill_rect(r, &paint, Transform::identity(), None);
         }
-        let (line, s) = self.fit_line(&row.name, fw * 0.1, true, inner * 0.92);
+        let (line, s) = self.fit_line(&row.name, fw * 0.115, true, inner * 0.94);
         self.txt(pm, &line, cx, py + ph * 0.3, s, true, Color::WHITE, Align::Center);
         // static values: whole numbers need no decimal
         let mut value = format_tick(row.value, &self.cfg.unit_prefix, &self.cfg.unit_suffix, self.cfg.number_style);
         if row.estimated {
             value.push('*');
         }
-        let (line, s) = self.fit_line(&value, fw * 0.1, true, inner * 0.92);
-        self.txt(pm, &line, cx, py + ph * 0.72, s, true, hex(GOLD), Align::Center);
-        let (line, s) = self.fit_line(&row.detail, fw * 0.065, false, inner);
-        self.txt(pm, &line, cx, y + fw * 0.39, s, false, Color::from_rgba(1.0, 1.0, 1.0, 0.85).unwrap(), Align::Center);
-        let (line, s) = self.fit_line(&row.label, fw * 0.11, true, inner);
-        self.txt(pm, &line, cx, y + fw * 0.49, s, true, hex(PLATE), Align::Center);
+        let (line, s) = self.fit_line(&value, fw * 0.125, true, inner * 0.94);
+        self.txt(pm, &line, cx, py + ph * 0.73, s, true, hex(GOLD), Align::Center);
+        let (line, s) = self.fit_line(&row.detail, fw * 0.075, false, inner);
+        self.txt(pm, &line, cx, y + fw * 0.44, s, false, Color::from_rgba(1.0, 1.0, 1.0, 0.9).unwrap(), Align::Center);
+        let (line, s) = self.fit_line(&row.label, fw * 0.12, true, inner);
+        self.txt(pm, &line, cx, y + fw * 0.55, s, true, hex(PLATE), Align::Center);
         // photo billboard standing on the pillar top
         let ph = fw * PHOTO_H / PILLAR_W;
         match &self.photos[i] {
@@ -290,6 +295,19 @@ impl WalkPainter {
                 self.txt(pm, &ini, cx, y - ph * 0.45, fw * 0.3, true, Color::WHITE, Align::Center);
             }
         }
+    }
+
+    /// Gold "#1" badge on the top-left corner of the record holder's picture.
+    fn paint_crown(&mut self, pm: &mut Pixmap, i: usize, p: f64, scale: f32) {
+        let Some((x, y, fw, _)) = self.pillar_rect(i, p, scale) else { return };
+        let (cx, cy, r) = (x + fw * 0.04, y - fw * PHOTO_H / PILLAR_W + fw * 0.04, fw * 0.17);
+        if let Some(c) = PathBuilder::from_circle(cx, cy, r) {
+            fill(pm, &c, hex(PLATE));
+        }
+        if let Some(c) = PathBuilder::from_circle(cx, cy, r * 0.88) {
+            fill(pm, &c, hex(GOLD));
+        }
+        self.txt(pm, "#1", cx, cy, r * 0.95, true, hex(PLATE), Align::Center);
     }
 
     fn paint_clouds(&self, pm: &mut Pixmap, shift: f32, horizon: f32) {

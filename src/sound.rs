@@ -24,15 +24,27 @@ pub enum Sfx {
 }
 
 impl Sfx {
-    /// ffmpeg source (mono), its length in seconds is part of the source.
-    fn source(self) -> &'static str {
+    /// ffmpeg source (mono) of the `i`-th cue of this kind; its length is part of the
+    /// source. Chimes, pops and whooshes rotate through three variants so a video
+    /// never plays the exact same sound over and over.
+    fn source(self, i: usize) -> String {
+        let v = i % 3;
         match self {
-            Sfx::Boom => "aevalsrc='0.9*sin(2*PI*(45*t+3.6*(1-exp(-25*t))))*exp(-3.5*t)+0.25*(2*random(1)-1)*exp(-40*t)':s=48000:d=1.4",
-            Sfx::Ding => "aevalsrc='0.32*sin(2*PI*1318.5*t)*exp(-3*t)+0.14*sin(2*PI*2637*t)*exp(-5*t)+0.3*gte(t,0.09)*sin(2*PI*1975.5*(t-0.09))*exp(-3*(t-0.09))':s=48000:d=1.6",
-            Sfx::Tick => "aevalsrc='0.5*sin(2*PI*1700*t)*exp(-70*t)+0.25*sin(2*PI*3400*t)*exp(-110*t)':s=48000:d=0.12",
-            Sfx::Pop => "aevalsrc='0.6*sin(2*PI*(250*t+30*(1-exp(-30*t))))*exp(-16*t)':s=48000:d=0.35",
-            Sfx::Whoosh => "anoisesrc=d=0.7:c=pink:a=0.5:seed=7:r=48000,bandpass=f=1100:width_type=h:w=1400,afade=t=in:d=0.3:curve=qsin,afade=t=out:st=0.3:d=0.4:curve=qsin",
-            Sfx::Riser => "anoisesrc=d=2.2:c=white:a=0.35:seed=3:r=48000,highpass=f=1500,lowpass=f=9000,afade=t=in:d=2.1:curve=exp,afade=t=out:st=2.1:d=0.1",
+            Sfx::Boom => "aevalsrc='0.9*sin(2*PI*(45*t+3.6*(1-exp(-25*t))))*exp(-3.5*t)+0.25*(2*random(1)-1)*exp(-40*t)':s=48000:d=1.4".into(),
+            Sfx::Ding => {
+                let (a, b) = [(1318.5, 1975.5), (1174.7, 1760.0), (1568.0, 2349.3)][v];
+                format!("aevalsrc='0.32*sin(2*PI*{a}*t)*exp(-3*t)+0.14*sin(2*PI*{}*t)*exp(-5*t)+0.3*gte(t,0.09)*sin(2*PI*{b}*(t-0.09))*exp(-3*(t-0.09))':s=48000:d=1.6", a * 2.0)
+            }
+            Sfx::Tick => "aevalsrc='0.5*sin(2*PI*1700*t)*exp(-70*t)+0.25*sin(2*PI*3400*t)*exp(-110*t)':s=48000:d=0.12".into(),
+            Sfx::Pop => {
+                let f = [250, 300, 215][v];
+                format!("aevalsrc='0.6*sin(2*PI*({f}*t+30*(1-exp(-30*t))))*exp(-16*t)':s=48000:d=0.35")
+            }
+            Sfx::Whoosh => {
+                let (seed, f) = [(7, 1100), (11, 850), (23, 1400)][v];
+                format!("anoisesrc=d=0.7:c=pink:a=0.5:seed={seed}:r=48000,bandpass=f={f}:width_type=h:w=1400,afade=t=in:d=0.3:curve=qsin,afade=t=out:st=0.3:d=0.4:curve=qsin")
+            }
+            Sfx::Riser => "anoisesrc=d=2.2:c=white:a=0.35:seed=3:r=48000,highpass=f=1500,lowpass=f=9000,afade=t=in:d=2.1:curve=exp,afade=t=out:st=2.1:d=0.1".into(),
         }
     }
 
@@ -105,7 +117,7 @@ impl Cues {
                 let ms = (t * 1000.0).round() as u64;
                 g.push(format!(
                     "{},aformat=sample_rates=48000:channel_layouts=stereo,volume={},adelay={ms}:all=1[{k}{i}]",
-                    kind.source(),
+                    kind.source(i),
                     kind.gain()
                 ));
                 fx.push(format!("[{k}{i}]"));
@@ -152,6 +164,13 @@ mod tests {
         let f = c.filter(Some("1:a"), 30.0);
         assert!(f.contains("[1:a]aformat"));
         assert!(f.contains("adelay=3500:all=1[tick1]"));
+        // the second and third chime are not the first one again
+        let mut d = Cues::default();
+        for t in [1.0, 5.0, 9.0] {
+            d.add(t, Sfx::Ding);
+        }
+        let g = d.filter(None, 12.0);
+        assert!(g.contains("1318.5") && g.contains("1174.7") && g.contains("1568"));
         assert!(!f.contains("asplit=2[tick"));
         assert!(f.contains("sidechaincompress"));
         assert!(f.contains("amix=inputs=3"));
