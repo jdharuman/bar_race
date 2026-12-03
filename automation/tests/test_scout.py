@@ -129,3 +129,12 @@ def test_researched_quiz_rows_are_valid_and_typos_in_generated_ones_are_not():
     row = {"style": "quiz", "title": "Guess the Footballer: Champions League #1", "youtube_url": ""}
     assert daily.row_problem(row) is None
     assert daily.row_problem({**row, "title": "Guess the Flag: Europ #3"})
+
+
+def test_unsafe_ideas_are_dropped_whatever_the_scout_says():
+    raw = {"ideas": [idea("Deadliest Earthquakes in History", style="pillars"),
+                     idea("Election Results by Party", style="race"),
+                     idea("Clean title", style="race", why="after the scandal around the club"),
+                     idea("Most Goals in a World Cup", style="pillars"),
+                     idea("Biggest Economies by GDP", style="race")]}
+    assert [g["title"] for g in scout.check(raw, set())] == ["Most Goals in a World Cup", "Biggest Economies by GDP"]

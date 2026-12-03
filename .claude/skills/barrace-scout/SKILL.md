@@ -58,6 +58,9 @@ Avoid topics already planned or made: `Grep` `topics.csv`,
 words (don't read the whole files; they are long). The pipeline also drops
 exact duplicates.
 
+Every idea must pass **CLAUDE.md rule 7 (safe topics only)**: read it before
+you search, and drop any idea that needs a second thought.
+
 ## Output
 
 Write exactly one file, the path from your prompt:

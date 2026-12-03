@@ -56,6 +56,9 @@ The owner is in Germany and wants the channel built for a worldwide and European
 audience first; India-only topics are optional. Weigh `promote`, `add` and
 `drop` accordingly.
 
+Anything you `add` or `promote` must pass CLAUDE.md rule 7 (safe topics only);
+`drop` waiting topics that break it.
+
 ## Actions (the only changes that can happen)
 
 - `promote`: up to 10 titles **copied exactly from `next_topics` or

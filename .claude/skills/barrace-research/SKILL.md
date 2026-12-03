@@ -309,6 +309,15 @@ Run `<barrace> validate <dir>` (path given in your prompt). Fix every
 `error`. Read the warnings and fix what you can. Done only when it reports no
 errors and `metadata.json` exists.
 
+## Safety check before any file is written
+
+Read CLAUDE.md rule 7 and test the topic, the title, the hook, every event
+caption, every quiz question and the description against it. If the topic
+itself breaks it, give up as for missing data (no metadata.json) and say which
+point in `research_notes.md`. If only a detail breaks it (an event caption
+about a scandal, a photo you can't license), leave that detail out. For
+`stocks`, end the description with "Past performance only. Not financial advice."
+
 ## Quiz topics (`row.style` = `quiz`)
 
 A quiz Short asks 10 questions, 3 seconds each, 4 choices, then shows the answer

@@ -6,6 +6,7 @@ each is checked like any topics.csv row (CLAUDE.md rule 6) before it is shown.
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -23,6 +24,20 @@ def scout_dir(root: Path) -> Path:
 
 
 DAILY_IDEAS = 3
+# Safety net behind CLAUDE.md rule 7: an idea whose title or reason has one of these
+# words is dropped, whatever the scout thought. Crude on purpose; skipping a good
+# topic costs nothing, publishing a bad one does.
+UNSAFE = re.compile(
+    r"\b(death\w*|dead\w*|dies|died|kill\w*|murder\w*|shoot\w*|terror\w*|attack\w*|war|wars|invasion|"
+    r"casualt\w*|victim\w*|earthquake\w*|flood\w*|hurricane\w*|crash\w*|disaster\w*|pandemic|covid|"
+    r"election\w*|president\w*|chancellor|minister\w*|parliament\w*|party|parties|politic\w*|"
+    r"vote\w*|religio\w*|muslim\w*|christian\w*|hindu\w*|jew\w*|ethnic\w*|race riot\w*|"
+    r"scandal\w*|fraud\w*|lawsuit\w*|arrest\w*|convict\w*|accus\w*|abuse\w*|suicide\w*|"
+    r"cancer|disease\w*|drug\w*|gambling|gambler\w*|casino\w*|betting|porn\w*|sex\w*|worst|most hated)\b", re.I)
+
+
+def unsafe(text: str) -> bool:
+    return bool(UNSAFE.search(text or ""))
 
 
 def claude_cmd(out: Path, auto: bool = False) -> list[str]:
@@ -66,6 +81,8 @@ def check(raw, known: set[str], limit: int = MAX_IDEAS) -> list[dict]:
         if row["style"] == "quiz" and quiz.is_generated(row["title"]):
             continue  # flag/capital/bigger quizzes are generated, never proposed
         if not row["theme"] or daily.row_problem(row) or daily._norm(row["title"]) in seen:
+            continue
+        if unsafe(row["title"]) or unsafe(str(it.get("why", ""))):
             continue
         seen.add(daily._norm(row["title"]))
         good.append({**row, "why": " ".join(str(it.get("why", "")).split())[:200],
