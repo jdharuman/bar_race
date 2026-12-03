@@ -20,9 +20,15 @@ just published (e.g. a new population or GDP release). Prefer **upcoming**
 events, so the video is ready in time. Use `WebSearch` (a few searches, no
 deep browsing). Do not exploit an ongoing tragedy (disasters, wars with
 casualties happening now); stay neutral on politics. Run 4–8 searches across
-different themes (sports calendar, tech launches, India news and data
-releases, economy/earnings, space and science) and aim for ideas in **at
-least 3 different themes**.
+different themes (sports calendar, tech launches, economy/earnings, space and
+science, entertainment) and aim for ideas in **at least 3 different themes**.
+
+**Audience first:** the channel is run from Germany and its biggest audience
+is Germany and Europe (then the US, UK, Indonesia, India). Prefer topics the
+whole world gets at a glance (money, football, F1, records, tech) and topics
+with a European or German angle (Bundesliga, Champions League, European
+economies and companies, EU data releases). India-only topics are optional:
+propose one only when it is big news worldwide.
 
 ## What fits the channel
 

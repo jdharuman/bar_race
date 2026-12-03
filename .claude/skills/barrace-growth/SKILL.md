@@ -52,6 +52,10 @@ moved up the day the hit shows. So use `promote` and `add` for what the scores
 can't know: **timely** topics and **sequels of the best Shorts** (same subject,
 new angle: another region, per person, a forecast, "today" vs "all time").
 
+The owner is in Germany and wants the channel built for a worldwide and European
+audience first; India-only topics are optional. Weigh `promote`, `add` and
+`drop` accordingly.
+
 ## Actions (the only changes that can happen)
 
 - `promote`: up to 10 titles **copied exactly from `next_topics` or
