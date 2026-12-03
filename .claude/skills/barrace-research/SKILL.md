@@ -6,8 +6,9 @@ description: Research one topic from a video folder's topic.json into barrace in
 # barrace research
 
 You turn one topic into a finished, validated video folder. Nobody reviews
-the data before render: the owner watches the private video afterwards. So
-the data must be right, sourced and complete. Follow the hard rules in the
+the data before render, and with `BARRACE_PUBLISH=on` the video goes public
+the same day without anyone watching it first. So the data must be right,
+sourced and complete. Follow the hard rules in the
 repo's `CLAUDE.md` above everything here.
 
 Work only inside the video folder you were given (`<dir>`). Never render,
@@ -209,9 +210,22 @@ title = "<short, ≤ 45 chars>"
 subtitle = "<what is measured> (<main source>)"
 unit_prefix = "$"     # or ""
 unit_suffix = ""      # e.g. " m", " people" — leading space
-number_style = "full" # money/population; "compact" only for huge, noisy values
+number_style = "full" # exact digits below 10 million; from there the renderer writes
+                      # 3 significant digits ($2.14T, 1.43B) by itself. Store raw values
+                      # (dollars, people), never pre-divided ("2.14" with suffix "T").
+hook = "Who overtakes Germany?"  # ≤ 32 chars, see below
 reviewed = true       # the owner reviews the finished video instead
 ```
+
+- `hook`: the question shown over the first 2.5 seconds of the Short, while the
+  chart already moves. It decides whether people keep watching, so make it a
+  real question **the data answers by the end** and that a stranger gets in one
+  glance: a twist in the data (`Who overtakes Germany?`, `Which one beats
+  Apple?`, `Who is #1 today?`). Never a fact, never the title again, never
+  something the data doesn't show. ≤ 32 characters.
+- Shorts are 38 seconds: no intro card, the result holds at the end. Yearly
+  data older than about 70 years before the last year is cut from the Short's
+  start; fewer rows shown (8 bars), so the story must be in the top 8.
 
 - race: aim for a 3–5 minute main video. Leave the default pace unless the
   range is long; then set `seconds_per_year` or `[[pace]]` sections (fast
@@ -294,3 +308,36 @@ image list with licence, redo fixes, anything a viewer might dispute.
 Run `<barrace> validate <dir>` (path given in your prompt). Fix every
 `error`. Read the warnings and fix what you can. Done only when it reports no
 errors and `metadata.json` exists.
+
+## Quiz topics (`row.style` = `quiz`)
+
+A quiz Short asks 10 questions, 3 seconds each, 4 choices, then shows the answer
+with one fact. You get quiz topics that are **not** flags or capitals (food,
+teams, players, films, science, a current event): research them like any other
+topic and write these files instead of data.csv/pillars.csv:
+
+- `quiz.csv`, exactly 10 rows, header `image,prompt,a,b,c,d,answer,fact`:
+  - `prompt`: the question or the thing to recognise, ≤ 34 characters
+    (`Most World Cup wins?`, `Country of origin: Sushi`). Required unless the
+    image alone is the question.
+  - `a`–`d`: four different short answers (≤ 24 characters), all plausible, one
+    right. `answer` = 1–4, the right one; spread the right answers over 1–4.
+  - `fact`: ≤ 38 characters, shown with the answer and **true and sourced**
+    (`Brazil: 5 titles`, `From Naples, Italy`).
+  - `image`: optional, a file in `images/` under the image rules of CLAUDE.md
+    rule 3 (free licence on Wikimedia Commons, recorded in `images/credits.csv`).
+    Never a club or company logo, never a photo you can't license; when in
+    doubt leave it empty: text questions work well.
+- Every question needs **one unambiguous right answer** that a primary or
+  reference source confirms today (records change: check the current holder).
+  No opinions ("best"), no trick wording, nothing disputed. Easy questions
+  first, the hardest last. If you can't get 10 solid questions, give up as
+  for any topic (no metadata.json).
+- `video.toml`: `style = "quiz"`, `title` = the part of `row.title` before the
+  colon (`Guess the Footballer`), `subtitle` = the part after it (`Champions
+  League #1`; the whole title if there is no colon), `reviewed = true`.
+- `metadata.json`: only `short`: `title` = `<row.title> | Can You Get 10/10?`,
+  a description that says what is asked and ends with "Comment your score!",
+  then the sources; 6–10 tags.
+- `research_notes.md`: each question, its answer and the source URL.
+- `barrace validate <dir>` must pass.

@@ -1,16 +1,18 @@
-"""YouTube upload: always private. Never publishes, never deletes."""
+"""YouTube upload: private, or (BARRACE_PUBLISH=on) private with a go-live time spread
+through the day. Never changes an uploaded video, never deletes."""
 import json
 import os
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from daily import COST_THUMB, COST_VIDEO, QUOTA_WAIT, Quota, StepError
+from daily import COST_THUMB, COST_VIDEO, QUOTA_WAIT, Quota, StepError, publish_on
 
 CONFIG = Path(os.environ.get("BARRACE_CONFIG", Path.home() / ".config" / "barrace"))
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
 REAUTH = "YouTube login expired or missing: run `uv run --project automation automation/daily.py auth`"
 
 
-def build_body(meta: dict, short: bool) -> dict:
+def build_body(meta: dict, short: bool, publish_at: str | None = None) -> dict:
     title, desc = meta.get("title", "").strip(), meta.get("description", "").strip()
     if short:
         if "#shorts" not in title.lower() and len(title) <= 92:
@@ -26,6 +28,8 @@ def build_body(meta: dict, short: bool) -> dict:
     body = {"snippet": {"title": title[:100], "description": desc[:5000], "tags": tags,
                         "categoryId": "27"},
             "status": {"privacyStatus": "private", "selfDeclaredMadeForKids": False}}
+    if publish_at:  # YouTube makes it public at this time (it must be private until then)
+        body["status"]["publishAt"] = publish_at
     loc = localizations(meta.get("localizations"), desc, short)
     if loc:  # viewers whose YouTube language is one of these see the translated title
         body["snippet"]["defaultLanguage"] = "en"
@@ -60,10 +64,43 @@ def _need(d: Path, quota, units: int) -> None:
         raise StepError(f"waiting for YouTube quota ({quota.left()} of {quota.limit} units left today)")
 
 
-def upload_all(d: Path, yt, quota=None, kinds=None) -> dict:
+PUBLISH_FIRST, PUBLISH_LAST = 8, 23  # local hours a video may go live
+
+
+class Schedule:
+    """Go-live times for new uploads: the next free slot BARRACE_PUBLISH_EVERY hours
+    (default 3) after the last one given out, at least an hour from now, on the hour,
+    between 08:00 and 23:00 local time. The last slot is kept in videos/.publish.json."""
+
+    def __init__(self, root: Path, now: datetime | None = None):
+        self.path = root / "videos" / ".publish.json"
+        self.now = (now or datetime.now()).astimezone()
+        self.every = timedelta(hours=max(1, int(os.environ.get("BARRACE_PUBLISH_EVERY", "3"))))
+
+    def next(self) -> str:
+        t = self.now + timedelta(hours=1)
+        if t.minute or t.second or t.microsecond:
+            t = t.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+        try:
+            last = datetime.fromisoformat(json.loads(self.path.read_text())["last"])
+            t = max(t, last.astimezone(self.now.tzinfo) + self.every)
+        except (FileNotFoundError, ValueError, KeyError, TypeError):
+            pass
+        if t.hour < PUBLISH_FIRST:
+            t = t.replace(hour=PUBLISH_FIRST)
+        elif t.hour > PUBLISH_LAST:
+            t = (t + timedelta(days=1)).replace(hour=PUBLISH_FIRST)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(json.dumps({"last": t.isoformat()}))
+        return t.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def upload_all(d: Path, yt, quota=None, kinds=None, schedule=None) -> dict:
     """Upload the made formats (default: daily.formats(d), i.e. the Short only unless
     BARRACE_MAIN=on), plus the main's thumbnail, resuming from upload.json. With
-    `quota`, never starts a call the day's remaining units can't cover."""
+    `quota`, never starts a call the day's remaining units can't cover. With
+    `schedule` (a callable giving a UTC go-live time), each upload is scheduled and
+    the time is kept in upload.json as `<kind>_at`."""
     from daily import formats
     meta = json.loads((d / "metadata.json").read_text())
     state_path = d / "upload.json"
@@ -72,7 +109,11 @@ def upload_all(d: Path, yt, quota=None, kinds=None) -> dict:
     for key in keys:
         if not state.get(key):
             _need(d, quota, COST_VIDEO)
-            state[key] = yt.insert(d / "out" / f"{key}.mp4", build_body(meta[key], key == "short"))
+            at = schedule() if schedule else None
+            state[key] = yt.insert(d / "out" / f"{key}.mp4",
+                                   build_body(meta[key], key == "short", at))
+            if at:
+                state[f"{key}_at"] = at
             state_path.write_text(json.dumps(state))
             if quota is not None:
                 quota.spend(COST_VIDEO)
@@ -141,7 +182,8 @@ def upload(d: Path, root: Path) -> dict:
     quota = Quota(root)
     _need(d, quota, COST_THUMB)  # nothing at all left: don't even log in
     try:
-        return upload_all(d, YouTube(), quota)
+        schedule = Schedule(root).next if publish_on() else None
+        return upload_all(d, YouTube(), quota, schedule=schedule)
     except HttpError as e:
         raise StepError(f"YouTube API: {e}") from e
 

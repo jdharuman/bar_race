@@ -45,6 +45,13 @@ when a difference is small or based on 1–2 videos. Analytics lags 1–2 days.
    comment, playlists, posting habits). The pipeline can't change uploads, so
    tips are for the owner.
 
+Topics are picked in file order, one per chart style each night (weekday themes
+no longer decide). Before your plan is applied, code sorts topics.csv by each
+topic's score from the channel's own 2-day views, and topics like a hit Short are
+moved up the day the hit shows. So use `promote` and `add` for what the scores
+can't know: **timely** topics and **sequels of the best Shorts** (same subject,
+new angle: another region, per person, a forecast, "today" vs "all time").
+
 ## Actions (the only changes that can happen)
 
 - `promote`: up to 10 titles **copied exactly from `next_topics` or

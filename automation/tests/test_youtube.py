@@ -84,3 +84,67 @@ def test_localized_titles_are_cleaned_and_get_shorts_tag():
 def test_no_localizations_no_language_fields():
     b = youtube.build_body({"title": "t", "description": "", "tags": []}, short=True)
     assert "localizations" not in b and "defaultLanguage" not in b["snippet"]
+
+
+# ---- BARRACE_PUBLISH: scheduled go-live ----
+
+from datetime import datetime, timezone  # noqa: E402
+
+import daily  # noqa: E402
+
+
+def utc(s):
+    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+def local(y, mo, d, h, mi=0):
+    return datetime(y, mo, d, h, mi).astimezone()
+
+
+def test_publish_off_by_default():
+    assert not daily.publish_on()
+
+
+def test_schedule_spreads_from_morning(tmp_path):
+    night = local(2026, 12, 4, 2, 10)
+    got = [utc(youtube.Schedule(tmp_path, night).next()).astimezone() for _ in range(7)]
+    assert [t.hour for t in got] == [8, 11, 14, 17, 20, 23, 8]
+    assert got[0].day == 4 and got[-1].day == 5
+
+
+def test_schedule_daytime_is_at_least_an_hour_out(tmp_path, monkeypatch):
+    monkeypatch.setenv("BARRACE_PUBLISH_EVERY", "2")
+    s = youtube.Schedule(tmp_path, local(2026, 12, 4, 13, 30))
+    first, second = (utc(s.next()).astimezone() for _ in range(2))
+    assert (first.hour, first.minute, second.hour) == (15, 0, 17)
+
+
+def test_schedule_never_goes_back_before_last_slot(tmp_path):
+    youtube.Schedule(tmp_path, local(2026, 12, 4, 2)).next()  # 08:00
+    later = youtube.Schedule(tmp_path, local(2026, 12, 4, 3)).next()  # still in the night
+    assert utc(later).astimezone().hour == 11
+
+
+def test_body_with_publish_time_stays_private_until_then():
+    b = youtube.build_body(META["short"], short=True, publish_at="2026-12-04T07:00:00Z")
+    assert b["status"]["privacyStatus"] == "private"
+    assert b["status"]["publishAt"] == "2026-12-04T07:00:00Z"
+    assert "publishAt" not in youtube.build_body(META["short"], short=True)["status"]
+
+
+def test_upload_all_schedules_and_records_time(tmp_path):
+    yt = FakeYT()
+    times = iter(["2026-12-04T07:00:00Z", "2026-12-04T10:00:00Z"])
+    out = youtube.upload_all(video_dir(tmp_path), yt, schedule=lambda: next(times))
+    assert [b["status"].get("publishAt") for _, b in yt.inserted] == [
+        "2026-12-04T07:00:00Z", "2026-12-04T10:00:00Z"]
+    assert out["main_at"] == "2026-12-04T07:00:00Z" and out["short_at"] == "2026-12-04T10:00:00Z"
+
+
+def test_report_says_when_it_goes_public():
+    row = {"title": "Largest Economies", "youtube_url": "", "theme": "", "style": "race"}
+    r = daily.report(row, {"short": "abc", "short_at": "2026-12-04T07:00:00Z"}, "uploaded", "", "")
+    assert r["message"].startswith("🗓 Scheduled: Largest Economies")
+    assert "studio.youtube.com/video/abc" in r["message"] and "Private" in r["message"]
+    plain = daily.report(row, {"short": "abc"}, "uploaded", "", "")
+    assert plain["message"].startswith("✅ Ready to review")

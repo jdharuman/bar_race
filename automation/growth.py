@@ -103,6 +103,8 @@ def apply(root: Path, run_dir: Path, plan: dict) -> None:
     with daily.topics_lock(root):
         topics = daily.read_rows(root / "topics.csv")
         shutil.copy(root / "topics.csv", run_dir / "topics.before.csv")
+        import rank  # best-looking topics first, by the channel's own 2-day views
+        topics = rank.rerank(topics, rank.scores(rank.history(root)))
         dropped = []
         for d in plan["drop"]:
             if (i := _find(topics, d["title"])) is not None:

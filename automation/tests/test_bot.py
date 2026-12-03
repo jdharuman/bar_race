@@ -234,7 +234,7 @@ def test_topics_shows_next_run_and_what_is_left(tmp_path, monkeypatch):
     b.now = lambda: datetime(2026, 11, 23, 15, 0, tzinfo=cet)  # Monday afternoon
     b.handle(msg("/topics"))
     t = tg.texts()[-1]
-    assert "Next run: Tue 24 Nov, 02:00 · theme India & Tamil Nadu" in t
+    assert "Next run: Tue 24 Nov, 02:00" in t
     assert "• race: R india (race, india)" in t
     assert "• pillars: (no topic – slot skipped)" in t
     assert "• lines: A vs B (compare, neon)" in t

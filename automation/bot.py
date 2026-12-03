@@ -197,9 +197,8 @@ class Bot:
         left = q.left()
         quiz_done = [r.get("title", "") for r in done if r.get("style", "").lower() == "quiz"]
         plan = daily.plan_night(topics, quiz_done, run.date(), left)
-        theme = daily.THEMES[daily.theme_of(run.date())]
         made = [r for _, r in plan if r]
-        lines = [f"📅 Next run: {run:%a %d %b, %H:%M} · theme {theme}",
+        lines = [f"📅 Next run: {run:%a %d %b, %H:%M}",
                  f"YouTube quota for it: {left:,} of {q.limit:,} units left → {len(made)} Short{'' if len(made) == 1 else 's'}", ""]
         for slot, r in plan:
             if slot == "quiz":
@@ -234,7 +233,8 @@ class Bot:
                          + " · ".join(f"{k} {v}" for k, v in sorted(themes.items())))
         n_line = counts.get("stocks", 0) + counts.get("compare", 0)
         per_slot = {"race": counts.get("race", 0), "pillars": counts.get("pillars", 0),
-                    "lines": n_line}
+                    "lines": n_line, "stocks": counts.get("stocks", 0),
+                    "compare": counts.get("compare", 0)}
         last = [f"{s} {per_slot[s]}" for s in daily.graph_slots()]
         if len(quizzes):
             last.append(f"quiz {counts.get('quiz', 0) // len(quizzes)} (then auto titles)")
@@ -396,7 +396,9 @@ class Bot:
         child = self.start(self.root, args, self.root / "videos" / ".requests")
         self.children.append(child)
         self.say(chat, f"{what}{wait}{quota}\nIt takes about 10–60 min. You'll get the "
-                       "YouTube Studio links here (uploads stay private).")
+                       "YouTube Studio links here"
+                       + (" and the time it goes public)." if daily.publish_on()
+                          else " (uploads stay private)."))
 
     def reap(self) -> None:
         """Report a request process that died without sending its own report."""

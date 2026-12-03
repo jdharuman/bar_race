@@ -3,7 +3,17 @@
 Every day at 02:00, n8n runs `automation/daily.py run`. It makes the video for
 the **first row** of `topics.csv` and uploads it to YouTube as **private**,
 then sends a Telegram message with the links (or the error). You watch, then
-publish by hand in YouTube Studio.
+publish by hand in YouTube Studio, unless scheduled publishing is on (below).
+
+**Scheduled publishing** (`BARRACE_PUBLISH=on` in `~/.config/barrace/env`):
+each new upload is still private but gets a go-live time, so YouTube makes it
+public by itself. Times are on the hour, 08:00–23:00 local time, every
+`BARRACE_PUBLISH_EVERY` hours (default 3) after the last one given out
+(`videos/.publish.json`): a 02:00 run of 6 Shorts goes live at 08, 11, 14,
+17, 20 and 23. More Shorts than slots push the queue into the next day. The
+Telegram message says "🗓 Scheduled … goes public <time>"; to stop one, set it
+to Private in YouTube Studio before then. Remove the line to go back to
+private-only. It never changes videos already uploaded.
 
 ```
 topics.csv row 1 ─ pick ─ research (Claude) ─ render (barrace) ─ upload (private) ─ finish ─ Telegram
@@ -278,3 +288,54 @@ A step that fails writes `videos/<dir>/error.txt`. Claude's full output is in
 - **Thumbnails** need a phone-verified channel.
 - Research uses your Claude subscription (Sonnet, usually 5–10 min, hard limit 20 min) and
   shares its usage limits with your own Claude use.
+
+## How topics are picked (since 2026-12-03)
+
+File order in `topics.csv` is the plan: each night takes the first row of each
+slot's style (`BARRACE_SLOTS`, e.g. `race,pillars,stocks`; `lines` = stocks or
+compare). Weekday themes no longer pick topics; `theme` only names the playlist.
+`pin:` rows still go first.
+
+- **Weekly, in the growth review:** `automation/rank.py` scores every waiting
+  graph topic from the 2-day view checks (`videos/growth/views.csv`: words and
+  styles of Shorts that beat the usual views score up) and sorts the file, best
+  first, with variety (no run of look-alike topics). The first 10 graph rows,
+  pinned rows and quiz rows keep their place. Nothing is ranked before 10
+  checked graph Shorts exist.
+- **Daily, in the 2-day view check:** a graph Short with 2× the usual views
+  moves up to 3 waiting topics that share its title words to the top
+  (Telegram: "🔁 … Moved up next: …").
+
+## Shorts format (since 2026-12-03)
+
+38 seconds (`short_seconds`), no intro card: the chart moves from frame 1 under
+the `hook` question from `video.toml`; 8 bars; "NEW #1" flash and chime on a
+lead change; the result holds for the last 3 seconds with a follow line, so
+the Short loops. Sound effects are synthesised (`src/sound.rs`) over the music
+and the mix is normalised to -14 LUFS.
+
+## Fully automatic mode (since 2026-12-03)
+
+Two lines in `~/.config/barrace/env` (then `systemctl --user restart n8n barrace-bot`):
+
+- `BARRACE_SCOUT=daily`: every nightly run starts with the trend scout. Up to 3
+  timely topics (graphs or a researched quiz) go straight to the top of
+  `topics.csv`, with a Telegram note, no approval. The weekly scout with
+  Add/Skip buttons still works.
+- `BARRACE_PUBLISH=on`: each upload gets a go-live time (see the top of this file).
+
+**To stop it:** remove either line and restart the two services. To stop one
+video, set it to Private in YouTube Studio before its go-live time. To stop
+everything tonight: `systemctl --user stop n8n`.
+
+## Quiz kinds
+
+- **Flags, capitals** (`Guess the Flag: Europe #3`) and **Which Is Bigger**
+  (`Which Is Bigger: Population #1`, `Area`, `Economy`; World Bank figures in
+  `automation/quiz_data/country_stats.csv`): generated from bundled data, no
+  Claude. When `topics.csv` has no quiz row the next title is generated:
+  about one "Which Is Bigger" for every two flag/capital quizzes.
+- **Researched quizzes**: any other `quiz` title (`Guess the Footballer:
+  Champions League #1`, `Food Quiz: Where Is It From? #1`) goes through the
+  research step, which writes `quiz.csv` with a source per question. The
+  scout proposes these; you can add rows by hand too.

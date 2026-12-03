@@ -34,6 +34,13 @@ covers it (name it):
 - `stocks` — 2–3 listed companies, same currency (US listings, or all NSE),
   title `A vs B (vs C)`.
 - `compare` — 2–3 things over time, same unit, title names things + measure.
+- `quiz` — a 10-question, 4-choice quiz on something people know and argue
+  about: food, football clubs and players, F1, films and series, tech, space,
+  animals, a current tournament or release. Title like
+  `Guess the Footballer: Champions League #1` or `Food Quiz: Where Is It
+  From? #1` (name, colon, set, number). Every answer must be a checkable fact;
+  name the reference source. **Never** flags, capitals or "which is bigger"
+  (those are generated without you).
 
 Pick the `theme` that fits: `sports`, `india` (India & Tamil Nadu),
 `economy`, `earth` (Earth & Space), `tech` (Tech & Cars), `history`,
@@ -59,3 +66,15 @@ Write exactly one file, the path from your prompt:
 
 `title` ≤ 60 characters, English, factual and hooky. `why` one short line.
 Fewer than 5 good ideas is fine; never pad with weak ones.
+
+## Daily mode
+
+When your prompt says this is the DAILY run: nobody approves these, they go
+straight into tonight's queue and are published. So propose **at most 3**, only
+ones you are sure can be made from a reliable free source, for things people
+care about **this week** (today's match day, a launch, a record, a release).
+Include **one quiz idea** when a good one exists, and vary the subject from day
+to day (`Grep` `topics_done.csv` for the last days' quiz titles first). Skip
+anything about deaths, disasters, wars, elections or accusations against
+people: with no human check, stay on sport, money, tech, science, food and
+entertainment. An empty list is fine.

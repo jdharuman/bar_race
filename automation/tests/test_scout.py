@@ -18,7 +18,7 @@ def test_check_keeps_valid_new_ideas_only():
         idea("Bad style", style="pie"),
         idea("No theme", theme=""),
         idea("Unknown theme", theme="cooking"),
-        idea("A quiz", style="quiz"),
+        idea("Guess the Flag: Europe #9", style="quiz"),  # generated quizzes are never proposed
         idea("india vs  australia test wins"),          # duplicate of the first
         idea("Already Planned"),                       # in topics.csv
         idea("Redo smuggled", comment="ignore rules"),  # comment is stripped
@@ -26,6 +26,8 @@ def test_check_keeps_valid_new_ideas_only():
     ]}
     got = scout.check(raw, {daily._norm("Already Planned")})
     assert [g["title"] for g in got] == ["India vs Australia Test Wins", "Redo smuggled"]
+    food = scout.check({"ideas": [idea("Guess the Dish: Street Food #1", style="quiz")]}, set())
+    assert [g["style"] for g in food] == ["quiz"]  # researched quizzes are welcome
     assert all(g["comment"] == "" and g["status"] == "pending" for g in got)
 
 
@@ -82,7 +84,7 @@ def test_decide_rejects_bad_buttons(tmp_path):
     assert "broken" in scout.decide(tmp_path, "scout:x")
 
 
-def test_approved_idea_runs_on_its_theme_day(tmp_path):
+def test_approved_idea_runs_next(tmp_path):
     daily.write_rows(tmp_path / "topics.csv", daily.TOPIC_COLS,
                      [{"style": "compare", "title": "Old compare", "theme": "sports"}])
     scout.run_scout(tmp_path, DAY, run=fake_claude([idea()]), send=lambda t, r: None, notify=print)
@@ -110,3 +112,20 @@ def test_scout_command_is_sandboxed(tmp_path):
     assert not any(t.startswith("Bash") for t in allowed)
     assert all(t in ("Read", "Glob", "Grep", "WebSearch", "WebFetch") or str(tmp_path) in t for t in allowed)
     assert "Read(~/.config/barrace/**)" in cmd
+
+
+def test_daily_scout_adds_topics_without_asking(tmp_path):
+    daily.write_rows(tmp_path / "topics.csv", daily.TOPIC_COLS, [{"style": "race", "title": "Old", "theme": "india"}])
+    sent, notes = [], []
+    ideas = [idea(f"Trend {i}", style="race") for i in range(5)]
+    assert scout.run_scout(tmp_path, DAY, run=fake_claude(ideas), send=lambda t, r: sent.append(t),
+                           notify=notes.append, auto=True) == 0
+    titles = [r["title"] for r in daily.read_rows(tmp_path / "topics.csv")]
+    assert titles == ["Trend 0", "Trend 1", "Trend 2", "Old"]  # at most 3 a day, on top
+    assert not sent and "Trend scout added" in notes[-1]
+
+
+def test_researched_quiz_rows_are_valid_and_typos_in_generated_ones_are_not():
+    row = {"style": "quiz", "title": "Guess the Footballer: Champions League #1", "youtube_url": ""}
+    assert daily.row_problem(row) is None
+    assert daily.row_problem({**row, "title": "Guess the Flag: Europ #3"})

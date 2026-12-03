@@ -33,12 +33,14 @@ THEMES = {"sports": "Sports", "india": "India & Tamil Nadu", "economy": "Economy
 WEEK = ["sports", "india", "economy", "earth", "tech", "history", "people"]  # Mon..Sun
 # One video per graph slot per night, in this order; then quiz Shorts fill whatever
 # YouTube quota is left (see run_all). The quiz slot can repeat; the others run once.
-SLOTS = {"race": ("race",), "pillars": ("pillars",), "lines": LINE_STYLES, "quiz": ("quiz",)}
+SLOTS = {"race": ("race",), "pillars": ("pillars",), "lines": LINE_STYLES, "quiz": ("quiz",),
+         "stocks": ("stocks",), "compare": ("compare",)}  # one line-chart kind on its own
 GRAPH_SLOTS = ["race", "pillars"]  # lines (stocks/compare) Shorts drew the fewest views
 
 
 def graph_slots() -> list[str]:
-    """Nightly graph slots: BARRACE_SLOTS (e.g. "race,pillars,lines"), else GRAPH_SLOTS."""
+    """Nightly graph slots: BARRACE_SLOTS (e.g. "race,pillars,stocks"), else GRAPH_SLOTS.
+    `lines` = stocks or compare, whichever comes first in topics.csv."""
     env = [x.strip().lower() for x in os.environ.get("BARRACE_SLOTS", "").split(",") if x.strip()]
     return [x for x in env if x in SLOTS and x != "quiz"] or list(GRAPH_SLOTS)
 QUIZ_MAX_PER_NIGHT = 40  # safety cap; the quota is the real limit
@@ -48,6 +50,18 @@ def main_on() -> bool:
     """16:9 main videos (+ thumbnail) are off: only Shorts are made and uploaded.
     BARRACE_MAIN=on in ~/.config/barrace/env brings the main video back."""
     return os.environ.get("BARRACE_MAIN", "").lower() == "on"
+
+
+def scout_daily() -> bool:
+    """BARRACE_SCOUT=daily: every nightly run starts with the trend scout, and its
+    topics go straight to the top of topics.csv (no Telegram approval)."""
+    return os.environ.get("BARRACE_SCOUT", "").lower() == "daily"
+
+
+def publish_on() -> bool:
+    """BARRACE_PUBLISH=on in ~/.config/barrace/env: each new upload is scheduled to go
+    public (spread through the day, see youtube.Schedule). Off: uploads stay private."""
+    return os.environ.get("BARRACE_PUBLISH", "").lower() == "on"
 
 
 def formats(d: Path) -> tuple[str, ...]:
@@ -108,10 +122,13 @@ def row_problem(row: dict) -> str | None:
         return "need a title or a youtube_url"
     if row.get("style") == "quiz":
         import quiz
-        try:
-            quiz.parse_title(row.get("title", ""))
-        except quiz.QuizError as e:
-            return str(e)
+        if not row.get("title"):
+            return "a quiz needs a title"
+        if quiz.is_generated(row["title"]):  # other quiz titles are researched
+            try:
+                quiz.parse_title(row["title"])
+            except quiz.QuizError as e:
+                return str(e)
     if row.get("youtube_url") and not video_id(row["youtube_url"]):
         return f"not a YouTube video link: {row['youtube_url']}"
     return None
@@ -201,7 +218,7 @@ def topics_lock(root: Path):
 
 
 def insert_topic(root: Path, row: dict) -> None:
-    """Put `row` at the top of topics.csv (it then runs on its theme's next day)."""
+    """Put `row` at the top of topics.csv (it runs in the next night's slot for its style)."""
     with topics_lock(root):
         topics = read_rows(root / "topics.csv")
         write_rows(root / "topics.csv", TOPIC_COLS, [{c: row.get(c, "") for c in TOPIC_COLS}, *topics])
@@ -216,7 +233,10 @@ def _move_to_done(root: Path, row: dict, **fields) -> None:
     """Remove the first row equal to `row` from topics.csv and append it to topics_done.csv."""
     topics = read_rows(root / "topics.csv")
     def key(r: dict) -> list[str]:  # look/theme are matched case-blind ("Neon" == "neon")
-        return [r.get(c, "").lower() if c in ("style", "look", "theme") else r.get(c, "") for c in TOPIC_COLS]
+        # a "pin: ..." comment was cleared when the row was picked: it must still match,
+        # or the pinned row stays in the list and is made again
+        return [r.get(c, "").lower() if c in ("style", "look", "theme")
+                else "" if c == "comment" and pinned(r) else r.get(c, "") for c in TOPIC_COLS]
     for i, r in enumerate(topics):
         if key(r) == key(row):
             del topics[i]
@@ -233,23 +253,21 @@ class Invalid(Exception):
 
 def pinned(row: dict) -> bool:
     """A row whose comment starts with "pin:" (e.g. a test week) runs before other rows
-    of its theme, whatever growth reviews or the scout move to the top of the file."""
+    of its style, whatever growth reviews or the scout move to the top of the file."""
     return row.get("comment", "").strip().lower().startswith("pin:")
 
 
 def choose(topics: list[dict], styles=None, theme: str | None = None) -> int | None:
-    """Index of the topic to make: among `styles` (None = any), first today's theme,
-    then a row without theme, then any; pinned rows (see `pinned`) before the rest
-    each time. None = no topic of these styles."""
+    """Index of the topic to make: the first row among `styles` (None = any) in file
+    order, pinned rows (see `pinned`) first. None = no topic of these styles.
+    The file order is the plan: the growth review sorts it by what gets views
+    (rank.py), and the scout, sequels and requests put rows on top. `theme` is no
+    longer used for picking (weekday themes forced weak topics); it only names the
+    playlist."""
     cands = [i for i, r in enumerate(topics) if styles is None or r.get("style", "").lower() in styles]
     if not cands:
         return None
     cands.sort(key=lambda i: not pinned(topics[i]))  # stable: file order otherwise
-    if theme:
-        for want in (theme, ""):
-            for i in cands:
-                if topics[i].get("theme", "").lower() == want:
-                    return i
     return cands[0]
 
 
@@ -388,8 +406,11 @@ def make_quiz(root: Path, d: Path, run=subprocess.run) -> None:
 
 
 def research(root: Path, d: Path, run=subprocess.run, sleep=time.sleep) -> None:
-    if is_quiz(d):
-        return make_quiz(root, d, run)
+    quiz_topic = is_quiz(d)
+    if quiz_topic:
+        import quiz
+        if quiz.is_generated(json.loads((d / "topic.json").read_text())["row"]["title"]):
+            return make_quiz(root, d, run)
     cmd = claude_cmd(d, root)
     (d / NO_DATA).unlink(missing_ok=True)
     # ponytail: env scrub + path-scoped writes + tripwire; `uv run` can still run any
@@ -426,7 +447,9 @@ def research(root: Path, d: Path, run=subprocess.run, sleep=time.sleep) -> None:
     if redo and (not notes.exists() or "redo fixes" not in notes.read_text().lower()):
         raise StepError("redo: research_notes.md has no 'Redo fixes' section, "
                         "so the comment was not worked on")
-    if not ((d / "data.csv").exists() or (d / "pillars.csv").exists()):
+    if quiz_topic and not (d / "quiz.csv").exists():
+        raise StepError("claude finished but wrote no quiz.csv")
+    if not quiz_topic and not ((d / "data.csv").exists() or (d / "pillars.csv").exists()):
         raise StepError("claude finished but wrote no data.csv or pillars.csv")
     v = run([barrace_bin(root), "validate", str(d)], cwd=root, capture_output=True, text=True)
     if v.returncode != 0:
@@ -479,11 +502,24 @@ def finish(root: Path, d: Path, status: str) -> dict:
     return report(row, up, status, err, "To retry, put the row back at the top of topics.csv.")
 
 
+def go_live(at: str) -> str:
+    """'2026-12-04T07:00:00Z' -> 'Fri 4 Dec 08:00' in local time."""
+    t = datetime.fromisoformat(at.replace("Z", "+00:00")).astimezone()
+    return f"{t:%a} {t.day} {t:%b %H:%M}"
+
+
 def report(row: dict, up: dict, status: str, err: str, retry_hint: str, tag: str = "") -> dict:
     name = row["title"] or row["youtube_url"]
     links = {k: studio(up[k]) for k in ("main", "short") if up.get(k)}
     playlist = THEMES.get(row.get("theme", "").lower())
-    if status == "uploaded" and not links.get("main"):  # Short only
+    at = up.get("short_at") or up.get("main_at")
+    if status == "uploaded" and at:  # scheduled (BARRACE_PUBLISH=on)
+        msg = (f"🗓 Scheduled{tag}: {name}\nGoes public {go_live(at)}.\n"
+               + "".join(f"{k.title()}: {links[k]}\n" for k in ("main", "short") if k in links)
+               + "To stop it, set it to Private in YouTube Studio before then.")
+        if playlist and row.get("style") != "quiz":
+            msg += f"\nPlaylist: {playlist}"
+    elif status == "uploaded" and not links.get("main"):  # Short only
         msg = (f"✅ Ready to review{tag}: {name}\nShort: {links.get('short', '-')}\n"
                "Watch it, then publish in YouTube Studio.")
         if playlist and row.get("style") != "quiz":
@@ -509,7 +545,7 @@ def report(row: dict, up: dict, status: str, err: str, retry_hint: str, tag: str
 
 def start(root: Path, today: date, slot: str | None = None) -> tuple[int, dict]:
     """Lock + pick. Exit codes: 0 picked, 2 invalid row, 3 empty list/slot, 4 locked.
-    `slot` (race/pillars/lines) picks that chart type, preferring today's theme."""
+    `slot` (race/pillars/lines/stocks/compare) picks the first topic of that chart type."""
     try:
         topics = read_rows(root / "topics.csv")
         read_rows(root / "topics_done.csv")
@@ -686,8 +722,8 @@ def run_all(root: Path, today: date, steps=None, notify=send_telegram,
                 break
             made += 1
     if skipped and codes:
-        notify(f"barrace: no {' / '.join(skipped)} topic in topics.csv "
-               f"(today's theme: {THEMES[theme_of(today)]}); add some to fill those slots.")
+        notify(f"barrace: no {' / '.join(skipped)} topic in topics.csv; "
+               "add some to fill those slots.")
     if not codes:
         notify("barrace: no topic for any slot in topics.csv, nothing made today.")
         return 3
@@ -1065,6 +1101,12 @@ def main(argv=None) -> int:
         _print(payload)
         return code
     if a.cmd == "run":
+        if scout_daily():  # fresh trend topics on top of the list before tonight's picks
+            import scout
+            try:
+                scout.run_scout(root, date.today(), auto=True)
+            except Exception as e:  # the scout must never cost the night's videos
+                send_telegram(f"❌ Trend scout crashed, the run goes on: {e}")
         code = run_all(root, date.today())
         commit_state(root, f"nightly run {date.today()} (exit {code})")
         views_check(root)

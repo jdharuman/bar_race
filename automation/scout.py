@@ -22,10 +22,14 @@ def scout_dir(root: Path) -> Path:
     return root / "videos" / "scout"  # not a dot-folder: permission patterns skip those
 
 
-def claude_cmd(out: Path) -> list[str]:
+DAILY_IDEAS = 3
+
+
+def claude_cmd(out: Path, auto: bool = False) -> list[str]:
     prompt = (
         "Read .claude/skills/barrace-scout/SKILL.md and follow it exactly. "
-        f"Write your proposals as JSON to {out} and nothing else."
+        + ("This is the DAILY run (see 'Daily mode' in the skill). " if auto else "")
+        + f"Write your proposals as JSON to {out} and nothing else."
     )
     # a per-run folder: Claude Code matches folder patterns, not single-file rules
     # file-write permission is granted through Edit rules too (as in daily.claude_cmd)
@@ -47,7 +51,7 @@ def known_titles(root: Path) -> set[str]:
     return titles
 
 
-def check(raw, known: set[str]) -> list[dict]:
+def check(raw, known: set[str], limit: int = MAX_IDEAS) -> list[dict]:
     """Keep proposals that are valid rows with a theme and are not already planned."""
     items = raw.get("ideas", raw) if isinstance(raw, dict) else raw
     good, seen = [], set(known)
@@ -58,13 +62,15 @@ def check(raw, known: set[str]) -> list[dict]:
         row["style"], row["look"], row["theme"] = row["style"].lower(), row["look"].lower(), row["theme"].lower()
         row["comment"] = ""  # a comment means "redo" to the research step
         row["title"] = " ".join(row["title"].split())[:80]
-        if (row["style"] == "quiz" or not row["theme"] or daily.row_problem(row)
-                or daily._norm(row["title"]) in seen):
+        import quiz
+        if row["style"] == "quiz" and quiz.is_generated(row["title"]):
+            continue  # flag/capital/bigger quizzes are generated, never proposed
+        if not row["theme"] or daily.row_problem(row) or daily._norm(row["title"]) in seen:
             continue
         seen.add(daily._norm(row["title"]))
         good.append({**row, "why": " ".join(str(it.get("why", "")).split())[:200],
                      "source": " ".join(str(it.get("source", "")).split())[:120], "status": "pending"})
-        if len(good) == MAX_IDEAS:
+        if len(good) == limit:
             break
     return good
 
@@ -76,7 +82,11 @@ def idea_text(i: int, n: int, it: dict) -> str:
             f"{daily.THEMES[it['theme']]} day).")
 
 
-def run_scout(root: Path, today: date, run=subprocess.run, send=None, notify=daily.send_telegram) -> int:
+def run_scout(root: Path, today: date, run=subprocess.run, send=None, notify=daily.send_telegram,
+              auto: bool = False) -> int:
+    """Ask Claude for timely topics. Weekly: each idea goes to Telegram with Add/Skip
+    buttons. `auto` (the daily run): up to DAILY_IDEAS go straight to the top of
+    topics.csv and Telegram only gets a note."""
     out_dir = scout_dir(root)
     out_dir.mkdir(parents=True, exist_ok=True)
     run_dir = out_dir / f"{today.isoformat()}-run"
@@ -86,10 +96,10 @@ def run_scout(root: Path, today: date, run=subprocess.run, send=None, notify=dai
     env = {k: os.environ[k] for k in daily.AGENT_ENV if k in os.environ}
     before = daily.snapshot(root)
     try:
-        r = run(claude_cmd(raw_path), cwd=root, env=env, capture_output=True, text=True,
+        r = run(claude_cmd(raw_path, auto), cwd=root, env=env, capture_output=True, text=True,
                 timeout=SCOUT_TIMEOUT_S)
     except subprocess.TimeoutExpired:
-        notify("❌ Trend scout timed out; no ideas this week.")
+        notify("❌ Trend scout timed out; no new ideas this time.")
         return 1
     (out_dir / f"{today.isoformat()}.log").write_text(f"{r.stdout or ''}\n{r.stderr or ''}")
     if daily.snapshot(root) != before:
@@ -100,11 +110,23 @@ def run_scout(root: Path, today: date, run=subprocess.run, send=None, notify=dai
     except (FileNotFoundError, ValueError):
         notify(f"❌ Trend scout wrote no usable proposals (claude exited {r.returncode}).")
         return 1
-    ideas = check(raw, known_titles(root))
+    ideas = check(raw, known_titles(root), DAILY_IDEAS if auto else MAX_IDEAS)
     path = out_dir / f"{today.isoformat()}.json"
+    if auto:
+        for it in ideas:
+            it["status"] = "added"
+        with daily.topics_lock(root):
+            topics = daily.read_rows(root / "topics.csv")
+            rows = [{c: it.get(c, "") for c in daily.TOPIC_COLS} for it in ideas]
+            daily.write_rows(root / "topics.csv", daily.TOPIC_COLS, [*rows, *topics])
     path.write_text(json.dumps({"date": today.isoformat(), "ideas": ideas}, indent=2))
     if not ideas:
-        notify("Trend scout: nothing new and usable this week.")
+        notify("Trend scout: nothing new and usable this time.")
+        return 0
+    if auto:
+        daily.commit_state(root, f"trend scout: added {len(ideas)} topics")
+        notify("🔎 Trend scout added to the top of the list:\n" + "\n".join(
+            f"• {it['title']} ({it['style']}) – {it['why']}" for it in ideas))
         return 0
     send = send or send_with_buttons
     for i, it in enumerate(ideas):

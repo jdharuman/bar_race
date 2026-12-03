@@ -165,7 +165,9 @@ def test_quiz_report_names_the_short_only():
 
 def test_next_title_rotates_sets_and_continues_numbers():
     assert quiz.next_title([]) == "Guess the Flag: Europe #1"
-    assert quiz.next_title(["Guess the Flag: Europe #7"]) == "Guess the Capital: World #1"
+    assert quiz.next_title(["Guess the Flag: Europe #7"]) == "Which Is Bigger: Population #1"
+    assert quiz.next_title(["Guess the Flag: Europe #7", "Which Is Bigger: Population #1"]) == \
+        "Guess the Capital: World #1"
     plan = [r["title"] for r in daily.read_rows(ROOT / "topics.plan.csv") if r["style"] == "quiz"]
     used = list(plan)
     for _ in range(60):
@@ -174,8 +176,9 @@ def test_next_title_rotates_sets_and_continues_numbers():
         quiz.build(t)  # every generated title is a valid quiz
         used.append(t)
     new = collections.Counter(quiz.parse_title(t)[:2] for t in used[len(plan):])
-    assert min(quiz.parse_title(t)[2] for t in used[len(plan):]) > 26  # continues the plan
-    assert new.most_common(1)[0][0] == ("flag", "world mix")  # biggest pool, most often
+    assert min(n for k, _, n in map(quiz.parse_title, used[len(plan):]) if k != "bigger") > 26  # continues the plan
+    flags = collections.Counter({k: v for k, v in new.items() if k[0] == "flag"})
+    assert flags.most_common(1)[0][0] == ("flag", "world mix")  # biggest pool, most often
 
 
 def _night(tmp_path, monkeypatch, quota, quiz_env=None):
@@ -201,7 +204,7 @@ def _night(tmp_path, monkeypatch, quota, quiz_env=None):
 def test_quiz_shorts_fill_the_quota_left_after_graph_shorts(tmp_path, monkeypatch):
     done, sent = _night(tmp_path, monkeypatch, 10000)
     assert done[0] == "R" and len(done) == 6  # 1 graph Short + 5 quizzes = 9,600 units
-    assert all(t.startswith("Guess the") for t in done[1:]) and len(set(done)) == 6
+    assert all(t.startswith(("Guess the", "Which Is Bigger")) for t in done[1:]) and len(set(done)) == 6
     assert not any("no quiz" in m for m in sent)
     (tmp_path / "big").mkdir()
     done, _ = _night(tmp_path / "big", monkeypatch, 40000)
@@ -278,7 +281,9 @@ def test_generated_quizzes_mix_flags_with_few_capitals_and_skip_weak_sets():
         used.append(quiz.next_title(used))
     parsed = [quiz.parse_title(t) for t in used]
     caps = [p for p in parsed if p[0] == "capital"]
-    assert 8 <= len(caps) <= 10  # about 1 in 4
+    bigger = [p for p in parsed if p[0] == "bigger"]
+    assert 12 <= len(bigger) <= 14  # one in three is a "Which Is Bigger" data quiz
+    assert 6 <= len(caps) <= 8  # about 1 in 4 of the rest
     assert not {("capital", "africa"), ("capital", "indian states")} & {p[:2] for p in parsed}
     for a, b in zip(parsed, parsed[1:]):
         assert a[:2] != b[:2]  # never the same set twice in a row
@@ -287,7 +292,36 @@ def test_generated_quizzes_mix_flags_with_few_capitals_and_skip_weak_sets():
 
 def test_quiz_titles_are_translated_for_every_generated_set():
     for kind, cat in quiz.SET_NAMES:
+        if kind == "bigger":
+            continue
         loc = quiz.local_titles(f"Guess the {kind.title()}: {quiz.SET_NAMES[(kind, cat)]} #3")
         assert set(loc) == set(quiz.LOCAL_TITLE) and all("#3" in v["title"] for v in loc.values())
     assert quiz.local_titles("Guess the Flag: Europe #2")["de"]["title"] == \
         "Errate die Flagge: Europa #2 | Schaffst du 10/10?"
+
+
+def test_which_is_bigger_answer_is_clearly_the_largest():
+    for cat in quiz.BIGGER_SETS:
+        kind, _, qs = quiz.build(f"Which Is Bigger: {cat.title()} #2")
+        assert kind == "bigger" and len(qs) == quiz.QUESTIONS
+        values = {e["answer"]: e["value"] for e in quiz._bigger_pool(cat)}
+        for q in qs:
+            right = q["choices"][q["correct"] - 1]
+            assert right == q["answer"] and len(set(q["choices"])) == 4
+            assert all(values[c] <= 0.8 * values[right] for c in q["choices"] if c != right)
+            assert q["fact"].startswith(right) and not q["image"]
+
+
+def test_big_numbers_read_like_words():
+    assert quiz.big_number(1463865525, "population") == "1.46 billion"
+    assert quiz.big_number(83491249, "population") == "83.5 million"
+    assert quiz.big_number(357680, "area") == "357,680 km²"
+    assert quiz.big_number(5.05e12, "economy") == "$5.05 trillion"
+
+
+def test_which_is_bigger_files_and_title(tmp_path):
+    quiz.generate(tmp_path, tmp_path / "v", "Which Is Bigger: Population #1", fetch=lambda *a: None)
+    meta = json.loads((tmp_path / "v" / "metadata.json").read_text())["short"]
+    assert meta["title"] == "Which Country Has More People? #1 | Can You Get 10/10?"
+    assert "World Bank" in meta["description"]
+    assert "Most people?" in (tmp_path / "v" / "quiz.csv").read_text()

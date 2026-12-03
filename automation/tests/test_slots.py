@@ -34,27 +34,26 @@ def test_theme_of_week():
     assert daily.theme_of(date(2026, 11, 29)) == "people"  # Sunday
 
 
-def test_choose_prefers_theme_then_unthemed_then_any():
+def test_choose_takes_the_first_row_of_the_style_whatever_the_theme():
     t = [row("race", "A", "india"), row("race", "B", ""), row("race", "C", "sports"), row("pillars", "P", "sports")]
-    assert daily.choose(t, ("race",), "sports") == 2
-    assert daily.choose(t, ("race",), "earth") == 1
-    assert daily.choose([row("race", "A", "india")], ("race",), "earth") == 0
+    assert daily.choose(t, ("race",), "sports") == 0
+    assert daily.choose(t, ("pillars",), "earth") == 3
     assert daily.choose(t, ("stocks", "compare"), "sports") is None
     assert daily.choose(t) == 0
 
 
-def test_night_makes_one_pair_per_slot_for_todays_theme(tmp_path):
+def test_night_makes_one_pair_per_slot_in_file_order(tmp_path):
     topics(tmp_path, [row("race", "R india", "india"), row("race", "R sports", "sports"),
                       row("pillars", "P sports", "sports"), row("stocks", "A vs B", "sports"),
                       row("compare", "C vs D", "india")])
     sent = []
     assert daily.run_all(tmp_path, MON, steps=STEPS, notify=sent.append) == 0
     done = [r["title"] for r in daily.read_rows(tmp_path / "topics_done.csv")]
-    assert done == ["R sports", "P sports", "A vs B"]
+    assert done == ["R india", "P sports", "A vs B"]
     left = [r["title"] for r in daily.read_rows(tmp_path / "topics.csv")]
-    assert left == ["R india", "C vs D"]
+    assert left == ["R sports", "C vs D"]
     assert sum("✅" in m for m in sent) == 3
-    assert all("Playlist: Sports" in m for m in sent if "✅" in m)
+    assert sum("Playlist: Sports" in m for m in sent) == 2  # the theme still names the playlist
 
 
 def test_missing_slot_reported_once(tmp_path):
@@ -62,7 +61,7 @@ def test_missing_slot_reported_once(tmp_path):
     sent = []
     assert daily.run_all(tmp_path, MON, steps=STEPS, notify=sent.append) == 0
     notes = [m for m in sent if "no pillars / lines topic" in m]
-    assert len(notes) == 1 and "Sports" in notes[0]
+    assert len(notes) == 1
 
 
 def test_bad_rows_moved_out_with_notice(tmp_path):
@@ -215,10 +214,17 @@ def test_other_failures_do_not_try_another_topic(tmp_path):
     assert [r["title"] for r in daily.read_rows(tmp_path / "topics.csv")] == ["R2"]
 
 
-def test_pinned_rows_run_first_within_their_theme():
+def test_pinned_rows_run_first():
     rows = [{"style": "race", "title": "A", "theme": "sports", "comment": ""},
             {"style": "race", "title": "B", "theme": "sports", "comment": "pin: test week"},
             {"style": "race", "title": "C", "theme": "", "comment": "pin: other"}]
     assert daily.choose(rows, ("race",), "sports") == 1
-    assert daily.choose(rows, ("race",), "earth") == 2  # no earth row: unthemed, pinned first
+    assert daily.choose(rows, ("race",), "earth") == 1  # themes don't pick; first pinned row
     assert daily.choose([rows[0]], ("race",), "sports") == 0
+
+
+def test_pinned_row_leaves_the_list_when_made(tmp_path):
+    topics(tmp_path, [{**row("race", "Pinned"), "comment": "pin: test week"}, row("race", "Next")])
+    assert daily.run_all(tmp_path, MON, steps=STEPS, notify=lambda m: None) == 0
+    left = [r["title"] for r in daily.read_rows(tmp_path / "topics.csv")]
+    assert "Pinned" not in left

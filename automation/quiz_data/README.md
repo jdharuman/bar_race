@@ -7,6 +7,7 @@ research step and no Claude for quizzes: the questions come from these files onl
 |------|--------|---------|
 | `countries.csv` | Wikidata, sovereign states (`wdt:P31 wd:Q3624078`) with ISO 3166-1 alpha-2 code (`P297`), capital (`P36`) and continent (`P30`), fetched 2026-11-22 | CC0 |
 | `india_states.csv` | Wikidata, states of India (`wd:Q12443800`) and their current capitals, fetched 2026-11-22 | CC0 |
+| `country_stats.csv` | World Bank Open Data API, latest value per country of population (`SP.POP.TOTL`), surface area (`AG.SRF.TOTL.K2`) and GDP in current US$ (`NY.GDP.MKTP.CD`), with the year of each value; fetched 2026-12-03 | CC BY 4.0 |
 | flags (downloaded per video) | flagcdn.com (`https://flagcdn.com/w640/<iso2>.png`), the national flags from Wikimedia Commons | public domain |
 
 Hand edits on top of Wikidata:
@@ -26,3 +27,8 @@ Hand edits on top of Wikidata:
   wrong answers) are the channel's own picks.
 
 Re-check before relying on a capital that has recently moved.
+
+`country_stats.csv` feeds the "Which Is Bigger" quiz (`Which Is Bigger: Population #1`,
+`Area`, `Economy`): four countries, pick the largest. Values older than 2024 are not
+used; the right answer is always at least 25% above every wrong one. Refresh the file
+once a year (same three API calls, `mrnev=1`).

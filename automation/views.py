@@ -106,6 +106,12 @@ def check(root: Path, today: date, fetch_fn=fetch, notify=None, now=None) -> int
     rows = [r for r in fetch_fn(root) if r["day"] == batch and r["kind"] != "main"]
     if not rows:
         return 0
+    import rank
+    moved = rank.sequels(root, rows)  # before record(): the batch isn't its own baseline
     record(root, batch, rows, (now or datetime.now)())
-    notify(message(batch, rows, earlier))
+    text = message(batch, rows, earlier)
+    for title, times, topics in moved:
+        text += (f"\n\n🔁 {title} got {times:.1f}× the usual views. Moved up next: "
+                 + " · ".join(topics))
+    notify(text)
     return 0
