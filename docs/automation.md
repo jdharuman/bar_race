@@ -339,3 +339,13 @@ everything tonight: `systemctl --user stop n8n`.
   Champions League #1`, `Food Quiz: Where Is It From? #1`) goes through the
   research step, which writes `quiz.csv` with a source per question. The
   scout proposes these; you can add rows by hand too.
+
+## Pause from Telegram, weekly comparison
+
+- `/pause` (bot): videos are still made, but new uploads stay private and the
+  daily scout adds nothing; the reply lists uploads that are already scheduled
+  (only you can set those to Private in Studio). `/resume` undoes it. The flag
+  is `videos/.paused`. `/status` shows the mode.
+- Every Monday the nightly run sends "📈 Before vs after the new Shorts":
+  views per Short at the 2-day check and % watched, before and after
+  2026-12-04 (`views.CHANGE`). Read-only.

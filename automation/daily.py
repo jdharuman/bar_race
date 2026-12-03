@@ -52,16 +52,52 @@ def main_on() -> bool:
     return os.environ.get("BARRACE_MAIN", "").lower() == "on"
 
 
-def scout_daily() -> bool:
+PAUSE = ".paused"  # videos/.paused: the bot's /pause; /resume removes it
+
+
+def paused(root: Path | None = None) -> bool:
+    """The owner paused the automatic mode (Telegram /pause): videos are still made,
+    but uploads stay private and the scout adds nothing by itself."""
+    return ((root or ROOT) / "videos" / PAUSE).exists()
+
+
+def set_paused(root: Path, on: bool) -> None:
+    f = root / "videos" / PAUSE
+    if on:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(datetime.now().isoformat(timespec="seconds") + "\n")
+    else:
+        f.unlink(missing_ok=True)
+
+
+def scout_daily(root: Path | None = None) -> bool:
     """BARRACE_SCOUT=daily: every nightly run starts with the trend scout, and its
     topics go straight to the top of topics.csv (no Telegram approval)."""
-    return os.environ.get("BARRACE_SCOUT", "").lower() == "daily"
+    return os.environ.get("BARRACE_SCOUT", "").lower() == "daily" and not paused(root)
 
 
-def publish_on() -> bool:
+def publish_on(root: Path | None = None) -> bool:
     """BARRACE_PUBLISH=on in ~/.config/barrace/env: each new upload is scheduled to go
-    public (spread through the day, see youtube.Schedule). Off: uploads stay private."""
-    return os.environ.get("BARRACE_PUBLISH", "").lower() == "on"
+    public (spread through the day, see youtube.Schedule). Off, or paused from
+    Telegram: uploads stay private."""
+    return os.environ.get("BARRACE_PUBLISH", "").lower() == "on" and not paused(root)
+
+
+def scheduled(root: Path, now: datetime | None = None) -> list[tuple[str, str, str]]:
+    """Uploads whose go-live time is still ahead: (title, local time, Studio link),
+    soonest first. The pipeline can't unschedule them (rule 1); the owner can."""
+    now = now or datetime.now().astimezone()
+    out = []
+    for up in (root / "videos").glob("*/upload.json"):
+        try:
+            st = json.loads(up.read_text())
+            at = datetime.fromisoformat(st["short_at"].replace("Z", "+00:00"))
+            title = json.loads((up.parent / "topic.json").read_text())["row"].get("title", "")
+        except (OSError, ValueError, KeyError):
+            continue
+        if at > now and st.get("short"):
+            out.append((at, title or up.parent.name, go_live(st["short_at"]), studio(st["short"])))
+    return [(t, when, url) for _, t, when, url in sorted(out)]
 
 
 def formats(d: Path) -> tuple[str, ...]:
@@ -1062,6 +1098,7 @@ def views_check(root: Path) -> None:
     import views
     try:
         views.check(root, date.today())
+        views.weekly(root, date.today())  # Mondays: before/after the format change
     except BaseException as e:  # SystemExit when the stats login is missing
         print(f"views check failed: {e}", file=sys.stderr)
 
@@ -1101,7 +1138,7 @@ def main(argv=None) -> int:
         _print(payload)
         return code
     if a.cmd == "run":
-        if scout_daily():  # fresh trend topics on top of the list before tonight's picks
+        if scout_daily(root):  # fresh trend topics on top of the list before tonight's picks
             import scout
             try:
                 scout.run_scout(root, date.today(), auto=True)

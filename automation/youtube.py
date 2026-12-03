@@ -182,7 +182,7 @@ def upload(d: Path, root: Path) -> dict:
     quota = Quota(root)
     _need(d, quota, COST_THUMB)  # nothing at all left: don't even log in
     try:
-        schedule = Schedule(root).next if publish_on() else None
+        schedule = Schedule(root).next if publish_on(root) else None
         return upload_all(d, YouTube(), quota, schedule=schedule)
     except HttpError as e:
         raise StepError(f"YouTube API: {e}") from e

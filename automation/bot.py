@@ -44,12 +44,14 @@ HELP = ("barrace bot\n"
         "/grow [question] – growth review now: stats, trends, audience → topics.csv adjusted "
         "(also every Sunday)\n"
         "/retry – retry the last failed request (finished steps are kept)\n"
+        "/pause – keep new uploads private and stop the trend scout (/resume undoes it)\n"
         "/cancel – stop filling in /new\n"        "Mondays: trend ideas arrive here; ✅ adds one to the top of topics.csv.\n"
         "The daily 02:00 video from topics.csv keeps running as usual.")
 COMMANDS = [("new", "Make a one-off video"), ("status", "Is a video being made?"),
             ("topics", "Next run and topics left"), ("preview", "Watch a recent Short here"),
             ("grow", "Growth review: analyse and adjust topics"),
-            ("retry", "Retry the last failed request"), ("cancel", "Stop filling in /new"),
+            ("retry", "Retry the last failed request"),
+            ("pause", "Keep new uploads private"), ("resume", "Publish automatically again"), ("cancel", "Stop filling in /new"),
             ("help", "What this bot does")]
 
 
@@ -149,6 +151,22 @@ class Bot:
             self.preview_menu(chat)
         elif cmd == "/grow":
             self.grow(chat, arg)
+        elif cmd == "/pause":
+            daily.set_paused(self.root, True)
+            text = ("⏸ Paused. Videos are still made every night, but new uploads stay "
+                    "private and the trend scout adds nothing by itself. /resume turns "
+                    "it back on.")
+            ahead = daily.scheduled(self.root)
+            if ahead:
+                text += ("\n\nAlready scheduled, I can't stop these. Set them to Private "
+                         "in YouTube Studio if you don't want them out:\n"
+                         + "\n".join(f"• {when} – {title}\n  {url}" for title, when, url in ahead))
+            self.say(chat, text)
+        elif cmd == "/resume":
+            was = daily.paused(self.root)
+            daily.set_paused(self.root, False)
+            self.say(chat, "▶️ Resumed: the next run schedules its uploads again."
+                     if was else "Nothing was paused.")
         elif cmd == "/retry":
             d = daily.last_failed_request(self.root)
             if d is None:
@@ -179,7 +197,10 @@ class Bot:
         if n.get("failed"):
             parts.append(f"{n['failed']} topic{'' if n['failed'] == 1 else 's'} failed (no video)")
         q = daily.Quota(self.root)
-        return (f"{busy}\nToday: {', '.join(parts)}\n"
+        mode = ("⏸ Paused: uploads stay private (/resume)\n" if daily.paused(self.root) else
+                "Automatic: uploads are scheduled to go public (/pause stops that)\n"
+                if daily.publish_on(self.root) else "")
+        return (f"{mode}{busy}\nToday: {', '.join(parts)}\n"
                 f"YouTube quota today: {q.used:,} of {q.limit:,} units used "
                 f"(a Short needs {daily.COST_VIDEO:,}).")
 
@@ -397,7 +418,7 @@ class Bot:
         self.children.append(child)
         self.say(chat, f"{what}{wait}{quota}\nIt takes about 10–60 min. You'll get the "
                        "YouTube Studio links here"
-                       + (" and the time it goes public)." if daily.publish_on()
+                       + (" and the time it goes public)." if daily.publish_on(self.root)
                           else " (uploads stay private)."))
 
     def reap(self) -> None:

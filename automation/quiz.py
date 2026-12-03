@@ -284,11 +284,27 @@ LOCAL_SET = {  # category -> names in LOCAL_TITLE's language order (de, fr, it, 
 }
 
 
+LOCAL_BIGGER = {  # set -> the question in LOCAL_TITLE's language order (de, fr, it, es, nl, pl)
+    "population": ("Welches Land hat mehr Einwohner?", "Quel pays a le plus d'habitants ?",
+                   "Quale paese ha più abitanti?", "¿Qué país tiene más habitantes?",
+                   "Welk land heeft meer inwoners?", "Który kraj ma więcej mieszkańców?"),
+    "area": ("Welches Land ist größer?", "Quel pays est le plus grand ?",
+             "Quale paese è più grande?", "¿Qué país es más grande?",
+             "Welk land is groter?", "Który kraj jest większy?"),
+    "economy": ("Welche Wirtschaft ist größer?", "Quelle économie est la plus grande ?",
+                "Quale economia è più grande?", "¿Qué economía es más grande?",
+                "Welke economie is groter?", "Która gospodarka jest większa?"),
+}
+
+
 def local_titles(title: str) -> dict:
     """metadata.json `localizations` for a quiz title (youtube.build_body adds #Shorts)."""
     kind, cat, n = parse_title(title)
+    if kind == "bigger":
+        return {lang: {"title": f"{LOCAL_BIGGER[cat][i]} #{n} | {end}"}
+                for i, (lang, (_, _, end)) in enumerate(LOCAL_TITLE.items())}
     names = LOCAL_SET.get(cat)
-    if not names or kind == "bigger":
+    if not names:
         return {}
     out = {}
     for i, (lang, (flag, capital, end)) in enumerate(LOCAL_TITLE.items()):

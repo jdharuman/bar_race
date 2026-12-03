@@ -1,3 +1,4 @@
+import json
 from datetime import date
 
 import bot
@@ -314,3 +315,24 @@ def test_retry_refuses_a_request_without_real_data(tmp_path):
     b = bot.Bot(tg, OWNER, root=tmp_path, start=lambda *a, **k: started.append(a))
     b.on_command(OWNER, "/retry")
     assert started == [] and "pillars: Forbes #1" in tg.texts()[-1]
+
+
+def test_pause_keeps_uploads_private_and_resume_undoes_it(tmp_path, monkeypatch):
+    monkeypatch.setenv("BARRACE_PUBLISH", "on")
+    monkeypatch.setenv("BARRACE_SCOUT", "daily")
+    assert daily.publish_on(tmp_path) and daily.scout_daily(tmp_path)
+    daily.set_paused(tmp_path, True)
+    assert daily.paused(tmp_path) and not daily.publish_on(tmp_path) and not daily.scout_daily(tmp_path)
+    daily.set_paused(tmp_path, False)
+    assert daily.publish_on(tmp_path)
+
+
+def test_scheduled_lists_only_uploads_still_ahead(tmp_path):
+    from datetime import datetime, timezone
+    for name, at in (("a", "2026-12-04T07:00:00Z"), ("b", "2026-12-04T19:00:00Z")):
+        d = tmp_path / "videos" / name
+        d.mkdir(parents=True)
+        (d / "upload.json").write_text(json.dumps({"short": f"id-{name}", "short_at": at}))
+        (d / "topic.json").write_text(json.dumps({"row": {"title": name.upper()}}))
+    ahead = daily.scheduled(tmp_path, datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc))
+    assert [(t, url) for t, _, url in ahead] == [("B", "https://studio.youtube.com/video/id-b/edit")]

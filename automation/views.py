@@ -115,3 +115,80 @@ def check(root: Path, today: date, fetch_fn=fetch, notify=None, now=None) -> int
                  + " · ".join(topics))
     notify(text)
     return 0
+
+
+# ---- weekly before/after report ----
+
+CHANGE = date(2026, 12, 4)  # first night of the new Shorts (hook, 38 s, sound, ranked topics)
+GRAPH = ("race", "pillars", "stocks", "compare")
+
+
+def _avg(xs) -> float | None:
+    xs = [x for x in xs if x is not None]
+    return sum(xs) / len(xs) if xs else None
+
+
+def _fmt(x, unit="") -> str:
+    return "–" if x is None else f"{x:,.0f}{unit}"
+
+
+def _change(a, b) -> str:
+    if not a or b is None:
+        return ""
+    return f" ({(b - a) / a * 100:+.0f}%)"
+
+
+def compare_message(checks: list[dict], table: list[dict], cut: date = CHANGE) -> str | None:
+    """Before/after `cut`: views at the 2-day check (same age for every Short) from
+    views.csv rows, and % watched / seconds watched from the Analytics table.
+    None until at least one batch after the change has been checked."""
+    after = [r for r in checks if r["batch"] >= cut.isoformat()]
+    before = [r for r in checks if r["batch"] < cut.isoformat()]
+    if not after or not before:
+        return None
+    lines = [f"📈 Before vs after the new Shorts ({cut.strftime('%-d %b')})", "",
+             "Views per Short at the 2-day check (before → after):"]
+    groups = [("All Shorts", lambda r: True), ("Graphs", lambda r: r["style"] in GRAPH),
+              ("Quizzes", lambda r: r["style"] == "quiz")]
+    for name, f in groups:
+        a, b = (_avg(int(r["views"] or 0) for r in g if f(r)) for g in (before, after))
+        n = sum(1 for r in after if f(r))
+        lines.append(f"• {name}: {_fmt(a)} → {_fmt(b)}{_change(a, b)}, {n} new Shorts")
+    shorts = [r for r in table if r["kind"] == "short" and r["privacy"] == "public"]
+    old = [r for r in shorts if r["published"] < cut.isoformat()]
+    new = [r for r in shorts if r["published"] >= cut.isoformat()]
+    if old and new:
+        lines += ["", "How long people watch (last 28 days):"]
+        for name, key, unit in (("Watched", "avg_pct_viewed", "%"), ("Seconds", "avg_seconds", " s")):
+            a, b = _avg(r[key] for r in old), _avg(r[key] for r in new)
+            lines.append(f"• {name}: {_fmt(a, unit)} → {_fmt(b, unit)}{_change(a, b)}")
+        a, b = (sum(r["subs_gained"] for r in g) / max(sum(r["views"] for r in g), 1) * 1000 for g in (old, new))
+        lines.append(f"• Subscribers per 1,000 views: {a:.1f} → {b:.1f}")
+    days = len({r["batch"] for r in after})
+    lines += ["", f"Based on {days} night{'' if days == 1 else 's'} since the change"
+              + ("; too few to trust yet." if days < 5 else ".")
+              + " Shorts scheduled later in the day have had fewer hours when checked."]
+    return "\n".join(lines)
+
+
+def weekly(root: Path, today: date, table_fn=None, notify=None) -> int:
+    """Mondays, once: send the before/after comparison. Read-only."""
+    import daily
+    if today.weekday() != 0:
+        return 0
+    mark = log_path(root).with_name(f"compare-{today.isoformat()}.txt")
+    if mark.exists():
+        return 0
+    try:
+        with log_path(root).open(newline="") as f:
+            checks = list(csv.DictReader(f))
+    except FileNotFoundError:
+        return 0
+    if table_fn is None:
+        import stats
+        table_fn = lambda: stats.video_table(stats.collect(root, 28))  # noqa: E731
+    text = compare_message(checks, table_fn())
+    if text:
+        (notify or daily.send_telegram)(text)
+        mark.write_text(text + "\n")
+    return 0
