@@ -57,8 +57,10 @@ impl Layout {
             chart_left: 0.06 * w,
             chart_top: 0.16 * h,
             chart_right: 0.66 * w,
-            // YouTube's own title and buttons cover the bottom ~18% of a Short
-            chart_bottom: 0.82 * h,
+            // YouTube's own title and buttons cover the bottom ~18% of a Short; the strip
+            // between the bars and that zone holds the fact card, leader picture and year,
+            // so they never cover a bar's name or value
+            chart_bottom: 0.705 * h,
             bar_gap: 0.2,
             title_pos: (0.06 * w, 0.065 * h),
             title_size: 0.032 * h,
@@ -95,7 +97,7 @@ impl Layout {
         }
         let (w, h) = self.wh();
         if self.portrait {
-            (0.60 * w, 0.50 * h, 0.36 * w, 0.11 * h)
+            (0.06 * w, 0.72 * h, 0.46 * w, 0.095 * h)
         } else {
             (0.60 * w, 0.43 * h, 0.37 * w, 0.17 * h)
         }
@@ -105,8 +107,8 @@ impl Layout {
     pub fn badge_box(&self) -> (f32, f32, f32, f32) {
         let (w, h) = self.wh();
         if self.portrait {
-            let s = 0.085 * h;
-            (0.94 * w - s, 0.61 * h, s, s)
+            let s = 0.07 * h;
+            (0.555 * w, 0.7325 * h, s, s)
         } else {
             let s = 0.12 * h;
             (0.95 * w - s, 0.61 * h, s, s)
@@ -136,8 +138,7 @@ mod tests {
     #[test]
     fn portrait_bars_stay_above_youtube_overlay() {
         let l = Layout::portrait(1.0, 8);
-        assert!(l.chart_bottom >= 0.80 * l.height as f32, "chart ends at {}", l.chart_bottom / l.height as f32);
-        assert!(l.chart_bottom <= 0.83 * l.height as f32);
+        assert!(l.chart_bottom <= 0.72 * l.height as f32, "chart ends at {}", l.chart_bottom / l.height as f32);
         assert!(l.label_size > Layout::portrait(1.0, 12).label_size, "fewer bars, bigger labels");
     }
 
@@ -147,12 +148,13 @@ mod tests {
             let boxes = [l.caption_box(), l.badge_box(), l.year_box()];
             for b in boxes {
                 assert!(b.0 >= 0.0 && b.1 >= 0.0 && b.0 + b.2 <= l.width as f32 && b.1 + b.3 <= l.height as f32, "{b:?}");
-                // both formats: overlays in the lower right, clear of the top (longest) bars
-                let top_slots = if l.portrait { 4.0 } else { 3.0 };
-                assert!(b.1 >= l.chart_top + top_slots * l.slot_height(), "{b:?}");
-                assert!(b.0 >= (l.chart_left + l.chart_right) / 2.0, "{b:?}");
-                if l.portrait {
-                    assert!(b.1 + b.3 <= 0.88 * l.height as f32, "Shorts UI zone: {b:?}");
+                                if l.portrait {
+                    // Short: a strip of their own under the bars, above YouTube's buttons
+                    assert!(b.1 >= l.chart_bottom, "{b:?}");
+                    assert!(b.1 + b.3 <= 0.82 * l.height as f32, "Shorts UI zone: {b:?}");
+                } else {
+                    assert!(b.1 >= l.chart_top + 3.0 * l.slot_height(), "{b:?}");
+                    assert!(b.0 >= (l.chart_left + l.chart_right) / 2.0, "{b:?}");
                 }
             }
             for i in 0..3 {

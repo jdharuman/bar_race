@@ -87,18 +87,25 @@ impl Painter {
         let item_colors = ds
             .items
             .iter()
-            .map(|it| {
+            .enumerate()
+            .map(|(i, it)| {
                 let from_image = || {
                     let im = image::open(it.image.as_ref()?).ok()?.to_rgba8();
                     let [r, g, b] = dominant_color(&im)?;
-                    Some(Color::from_rgba8(r, g, b, 255))
+                    // a grey or near-black photo colour makes a dull or invisible bar
+                    let (hi, lo) = (r.max(g).max(b) as f32, r.min(g).min(b) as f32);
+                    (hi >= 90.0 && (hi - lo) / hi >= 0.25).then(|| Color::from_rgba8(r, g, b, 255))
                 };
                 let overridden = cfg.colors.contains_key(&it.category);
                 match cfg.bar_colors {
                     crate::config::BarColors::Image if !overridden => from_image(),
                     _ => None,
                 }
-                .unwrap_or(cat_colors[it.category.as_str()])
+                .unwrap_or_else(|| match cfg.bar_colors {
+                    // photo colours wanted but this photo has none: the item's own colour
+                    crate::config::BarColors::Image if !overridden && it.image.is_some() => hex(PALETTE[i % PALETTE.len()]),
+                    _ => cat_colors[it.category.as_str()],
+                })
             })
             .collect();
         let load_all = |d: u32, warn: bool| -> Vec<Option<Pixmap>> {
@@ -312,7 +319,16 @@ impl Painter {
             Some(b) if b.width() == pm.width() && b.height() == pm.height() => pm.data_mut().copy_from_slice(b.data()),
             _ => pm.fill(self.bg),
         }
-        self.paint_race(pm, fs);
+        // a Short's follow line takes the subtitle's place at the end
+        let follow = self.layout.portrait && matches!(phase, Phase::End { .. });
+        let sub = std::mem::take(&mut self.cfg.subtitle);
+        if follow {
+            self.paint_race(pm, fs);
+            self.cfg.subtitle = sub;
+        } else {
+            self.cfg.subtitle = sub;
+            self.paint_race(pm, fs);
+        }
         if let Some((i, a)) = ov.caption {
             self.paint_caption(pm, i, a);
         }
