@@ -62,6 +62,8 @@ pub struct Painter {
     fg: Color,
     grid_a: f32,
     year_a: f32,
+    /// How bar values are written so the longest one stays on screen (see `value_text`).
+    value_form: Option<usize>,
     /// Strings drawn by the last `paint` call (used by tests and the end card).
     pub last_strings: Vec<String>,
 }
@@ -132,6 +134,7 @@ impl Painter {
             bg: hex(&ch.colors().0),
             backdrop: (ch.theme == crate::config::Theme::Dark && ch.background.is_none())
                 .then(|| dark_backdrop(layout_wh.0, layout_wh.1, hex(&ch.colors().0))),
+            value_form: None,
             fg: hex(&ch.colors().1),
             grid_a: if ch.theme == crate::config::Theme::Light { 0.12 } else { 0.10 },
             year_a: if ch.theme == crate::config::Theme::Light { 0.35 } else { 0.25 },
@@ -476,12 +479,18 @@ impl Painter {
         let mut paint = Paint::default();
         paint.set_color(with_alpha(self.fg, self.grid_a));
         let tick_size = l.label_size * 0.75;
+        // same short form as the bar values, so tick labels don't run into each other
+        self.value_text(0.0);
+        let form = self.value_form.unwrap_or(0);
+        let suffix = if form % 2 == 1 { String::new() } else { self.cfg.unit_suffix.clone() };
+        let suffix = suffix.as_str();
+        let style = if form >= 2 { crate::fmt::NumberStyle::Compact } else { self.cfg.number_style };
         for v in nice_ticks(axis_max) {
             let x = l.chart_left + (v / axis_max) as f32 * chart_w;
             if let Some(r) = Rect::from_xywh(x, l.chart_top - tick_size * 0.4, (l.height as f32 / 1080.0).max(1.0), l.chart_bottom - l.chart_top) {
                 pm.fill_rect(r, &paint, Transform::identity(), None);
             }
-            let label = crate::fmt::format_tick(v, &self.cfg.unit_prefix, &self.cfg.unit_suffix, self.cfg.number_style);
+            let label = crate::fmt::format_tick(v, &self.cfg.unit_prefix, suffix, style);
             let y = l.chart_top - tick_size * 1.1;
             self.txt(pm, &label, x, y, tick_size, false, with_alpha(self.fg, 0.45), Align::Center);
         }
@@ -584,11 +593,51 @@ impl Painter {
             self.txt(pm, &name, after, cy, label_size, true, fg, Align::Left);
             after += name_w + pad;
         }
-        let mut value = format_value(b.value, &self.cfg.unit_prefix, &self.cfg.unit_suffix, self.cfg.number_style);
+        let mut value = self.value_text(b.value);
         if b.estimated {
             value.push('*');
         }
-        self.txt(pm, &value, after, cy, label_size, false, with_alpha(fg, 0.85), Align::Left);
+        // last resort (long name outside a long bar): shrink the value, never cut it
+        let room = (self.right_limit() - after).max(label_size);
+        let size = self.fit_size(&value, label_size, false, room);
+        self.txt(pm, &value, after, cy, size, false, with_alpha(fg, 0.85), Align::Left);
+    }
+
+    /// Bar labels must end before this x.
+    fn right_limit(&self) -> f32 {
+        self.layout.width as f32 * 0.975
+    }
+
+    /// `v` written in the first of these forms whose longest value in the video fits
+    /// right of a full-width bar: as configured; without the unit (the subtitle names
+    /// it); short (1.48M); short without the unit. One form for the whole video.
+    fn value_text(&mut self, v: f64) -> String {
+        let form = match self.value_form {
+            Some(f) => f,
+            None => {
+                let l = self.layout.clone();
+                let room = self.right_limit() - (l.chart_right + l.label_size * 0.9 + l.bar_height());
+                let top = self.ds.items.iter().flat_map(|it| it.points.iter().map(|p| p.value.abs())).fold(0.0, f64::max);
+                // every digit as 8: the widest a value of that length gets
+                let widest = |s: String| s.chars().map(|c| if c.is_ascii_digit() { '8' } else { c }).collect::<String>() + "*";
+                let f = (0..3)
+                    .find(|&f| {
+                        let s = widest(self.value_form_text(top, f));
+                        self.text.measure(&s, l.label_size, false) <= room
+                    })
+                    .unwrap_or(3);
+                self.value_form = Some(f);
+                f
+            }
+        };
+        self.value_form_text(v, form)
+    }
+
+    fn value_form_text(&self, v: f64, form: usize) -> String {
+        let c = &self.cfg;
+        let suffix = if form % 2 == 1 { "" } else { c.unit_suffix.as_str() };
+        let style = if form >= 2 { crate::fmt::NumberStyle::Compact } else { c.number_style };
+        format_value(v, &c.unit_prefix, suffix, style)
     }
 }
 
@@ -955,6 +1004,33 @@ mod tests {
         // category N is palette[1]; no bar pixels of that colour in the Neg row
         assert_eq!(count_color_in_row(&pm, y, [0xf4, 0x72, 0xb6]), 0);
         assert!(p.last_strings.iter().any(|s| s == "-5.0"));
+    }
+
+    #[test]
+    fn long_values_are_shortened_to_stay_on_screen() {
+        let mk = |n: &str, v: f64| Item {
+            name: n.into(),
+            category: "X".into(),
+            image: None,
+            points: vec![Point { t: 2000.0, value: v, estimated: false }, Point { t: 2001.0, value: v, estimated: false }],
+            sources: vec![],
+        };
+        let ds = Dataset::from_items(vec![mk("Volkswagen", 1_480_000.0), mk("Audi", 723_922.0)]);
+        let cfg = VideoConfig { unit_suffix: " cars".into(), ..VideoConfig::default() };
+        let fs = settle(&ds, 8, 2000.5);
+        // a Short has no room for "1,480,000 cars" after a full-width bar
+        let mut p = Painter::new(&ds, &cfg, &ChannelConfig::default(), Layout::portrait(0.5, 8)).unwrap();
+        let l = p.layout().clone();
+        let mut pm = Pixmap::new(l.width, l.height).unwrap();
+        p.paint(&mut pm, &Phase::Race { t: 2000.5 }, &fs);
+        assert!(p.last_strings.iter().any(|s| s == "1.48M"), "{:?}", p.last_strings);
+        assert!(p.last_strings.iter().any(|s| s == "724K"), "{:?}", p.last_strings);
+        // the 16:9 video has the room: every digit and the unit stay
+        let mut p = Painter::new(&ds, &cfg, &ChannelConfig::default(), Layout::landscape(0.5, 10)).unwrap();
+        let l = p.layout().clone();
+        let mut pm = Pixmap::new(l.width, l.height).unwrap();
+        p.paint(&mut pm, &Phase::Race { t: 2000.5 }, &fs);
+        assert!(p.last_strings.iter().any(|s| s == "1,480,000 cars"), "{:?}", p.last_strings);
     }
 
     fn one_item(image: Option<std::path::PathBuf>) -> Dataset {
