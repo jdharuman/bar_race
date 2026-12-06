@@ -18,8 +18,14 @@ use tiny_skia::{Color, FillRule, Mask, PathBuilder, Pixmap, PixmapPaint, Transfo
 pub const MIN_BALLS: usize = 2;
 pub const MAX_BALLS: usize = 8;
 const FPS_SIM: f32 = 60.0;
-const TRAIL: usize = 9;
 /// Shown on every frame of every battle.
+const BG: &str = "#05070c";
+const RING: &str = "#aab2c5";
+const ACCENT: &str = "#22d3ee";
+/// Scoreboard flag size.
+const ICON: f32 = 82.0;
+/// Centre line of the scoreboard flags.
+const BOARD_Y: f32 = 1525.0;
 pub const NOT_REAL: &str = "SIMULATION · NOT REAL";
 
 #[derive(Debug, Clone)]
@@ -77,7 +83,7 @@ fn col(c: [u8; 3], a: f32) -> Color {
 }
 
 /// The flag (or, without an image, the colour with the name's initials) as a
-/// d×d ball: filled edge to edge, cut to a circle, lit from the upper left.
+/// d×d ball: filled edge to edge and cut to a circle.
 fn sprite(text: &mut Text, f: &Fighter, d: u32) -> Pixmap {
     let mut square = Pixmap::new(d, d).unwrap();
     let img = f.image.as_ref().and_then(|p| image::open(p).ok());
@@ -97,14 +103,13 @@ fn sprite(text: &mut Text, f: &Fighter, d: u32) -> Pixmap {
         }
     }
     let r = d as f32 / 2.0;
-    // shading: darker towards the lower right rim, a soft highlight upper left
     for y in 0..d {
         for x in 0..d {
             let (dx, dy) = ((x as f32 - r) / r, (y as f32 - r) / r);
             let rim = (dx * dx + dy * dy).min(1.0);
-            let shade = 1.0 - 0.38 * rim * (0.5 + 0.5 * ((dx + dy) * 0.7).clamp(-1.0, 1.0));
-            let (hx, hy) = (dx + 0.38, dy + 0.42);
-            let light = (1.0 - (hx * hx + hy * hy) / 0.2).max(0.0) * 0.28;
+            // flat and clean: only a faint darkening at the lower right rim
+            let shade = 1.0 - 0.14 * rim * (0.5 + 0.5 * ((dx + dy) * 0.7).clamp(-1.0, 1.0));
+            let light = 0.0;
             let p = &mut square.pixels_mut()[(y * d + x) as usize];
             let ch = |c: u8| ((c as f32 * shade) + 255.0 * light).min(p.alpha() as f32) as u8;
             *p = tiny_skia::PremultipliedColorU8::from_rgba(ch(p.red()), ch(p.green()), ch(p.blue()), p.alpha()).unwrap();
@@ -128,10 +133,10 @@ pub struct BattlePainter {
     big: Vec<Pixmap>,
     backdrop: Pixmap,
     title: String,
+    /// Second title line, in the accent colour.
+    title2: String,
     rules: String,
     channel: String,
-    /// Last positions of each ball, newest last.
-    trails: Vec<Vec<(f32, f32)>>,
     /// Strings drawn by the last `paint` call (tests).
     pub last_strings: Vec<String>,
 }
@@ -142,18 +147,17 @@ impl BattlePainter {
         let mut text = Text::new();
         let size = |d: f32| (d * s).round().max(2.0) as u32;
         let balls = fighters.iter().map(|f| sprite(&mut text, f, size(2.0 * ball_radius))).collect();
-        let icons = fighters.iter().map(|f| sprite(&mut text, f, size(58.0))).collect();
+        let icons = fighters.iter().map(|f| sprite(&mut text, f, size(ICON))).collect();
         let big = fighters.iter().map(|f| sprite(&mut text, f, size(190.0))).collect();
-        let mut backdrop = crate::quiz::background(w, h);
-        // arena: a dark floor and a neon border with a soft glow
+        // calm picture: near-black, one soft grey ring
+        let mut backdrop = Pixmap::new(w, h).unwrap();
+        backdrop.fill(hex(BG));
         let ring = PathBuilder::from_circle(CX * s, CY * s, R * s).unwrap();
-        fill_path(&mut backdrop, &ring, Color::from_rgba8(4, 6, 18, 150));
-        for (width, a) in [(46.0, 0.05), (30.0, 0.08), (18.0, 0.14), (10.0, 0.3)] {
-            stroke(&mut backdrop, &ring, Color::from_rgba(0.35, 0.85, 1.0, a).unwrap(), width * s);
-        }
-        stroke(&mut backdrop, &ring, Color::WHITE, 5.0 * s);
+        stroke(&mut backdrop, &ring, with_alpha(hex(RING), 0.12), 22.0 * s);
+        stroke(&mut backdrop, &ring, hex(RING), 7.0 * s);
         let colors = fighters.iter().map(|f| rgb(f.color)).collect();
-        let n = fighters.len();
+        // "Flag Battle: Europe #1" → FLAG BATTLE / EUROPE #1
+        let (one, two) = title.split_once(':').unwrap_or((title, "Who will win?"));
         BattlePainter {
             s,
             text,
@@ -162,10 +166,10 @@ impl BattlePainter {
             icons,
             big,
             backdrop,
-            title: title.to_string(),
+            title: one.trim().to_uppercase(),
+            title2: two.trim().to_uppercase(),
             rules: rules.to_string(),
             channel: channel.to_string(),
-            trails: vec![Vec::new(); n],
             fighters,
             last_strings: Vec::new(),
         }
@@ -207,10 +211,10 @@ impl BattlePainter {
         let pulse = (1.0 - sim.since_bounce / 0.25).max(0.0);
         if pulse > 0.0 {
             let ring = PathBuilder::from_circle(CX * s, CY * s, R * s).unwrap();
-            stroke(pm, &ring, Color::from_rgba(0.5, 0.9, 1.0, 0.35 * pulse).unwrap(), 22.0 * s);
+            stroke(pm, &ring, Color::from_rgba(1.0, 1.0, 1.0, 0.35 * pulse).unwrap(), 7.0 * s);
         }
 
-        // links: a soft glow under a bright core, one path per ball
+        // links: thin clean lines, one path per ball
         for i in 0..n {
             let b = &sim.balls[i];
             if !b.alive || b.links.is_empty() {
@@ -223,12 +227,11 @@ impl BattlePainter {
                 pb.line_to((ax + ox) * s, (ay + oy) * s);
             }
             if let Some(path) = pb.finish() {
-                stroke(pm, &path, col(self.colors[i], 0.16), 9.0 * s);
-                stroke(pm, &path, col(self.colors[i], 0.9), 2.6 * s);
+                stroke(pm, &path, col(self.colors[i], 0.95), 3.0 * s);
             }
             for &a in &b.links {
                 let (ax, ay) = anchor(a);
-                self.circle(pm, ax + ox, ay + oy, 6.0, col(self.colors[i], 1.0));
+                self.circle(pm, ax + ox, ay + oy, 5.0, col(self.colors[i], 1.0));
             }
         }
         // links cut a moment ago flash white
@@ -241,33 +244,24 @@ impl BattlePainter {
                 stroke(pm, &path, Color::from_rgba(1.0, 1.0, 1.0, 0.9 * a).unwrap(), (2.0 + 6.0 * a) * s);
             }
         }
-        // balls: trail, shadow, flag, outline
+        // balls: the flag with a thin light outline; a short glow in its colour on a bounce
         for i in 0..n {
             let b = &sim.balls[i];
             if !b.alive {
-                self.trails[i].clear();
                 continue;
             }
-            self.trails[i].push((b.x, b.y));
-            if self.trails[i].len() > TRAIL {
-                self.trails[i].remove(0);
-            }
-            let len = self.trails[i].len();
-            for (j, &(tx, ty)) in self.trails[i].iter().enumerate().take(len.saturating_sub(1)) {
-                let f = (j + 1) as f32 / len as f32;
-                self.circle(pm, tx + ox, ty + oy, r * (0.45 + 0.5 * f), col(self.colors[i], 0.10 * f));
-            }
             let (x, y) = (b.x + ox, b.y + oy);
-            self.circle(pm, x + 5.0, y + 9.0, r, Color::from_rgba8(0, 0, 0, 90));
             let hit = (1.0 - b.since_bounce / 0.22).max(0.0);
             if hit > 0.0 {
-                self.circle(pm, x, y, r + 16.0 * hit, col(self.colors[i], 0.35 * hit));
+                self.circle(pm, x, y, r + 10.0 * hit, col(self.colors[i], 0.4 * hit));
             }
+            // placed between pixels, not snapped to them: snapping makes slow motion judder
             let sp = &self.balls[i];
-            let (px, py) = ((x * s - sp.width() as f32 / 2.0).round() as i32, (y * s - sp.height() as f32 / 2.0).round() as i32);
-            pm.draw_pixmap(px, py, sp.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+            let paint = PixmapPaint { quality: tiny_skia::FilterQuality::Bilinear, ..Default::default() };
+            let at = Transform::from_translate(x * s - sp.width() as f32 / 2.0, y * s - sp.height() as f32 / 2.0);
+            pm.draw_pixmap(0, 0, sp.as_ref(), &paint, at, None);
             if let Some(ring) = PathBuilder::from_circle(x * s, y * s, r * s) {
-                stroke(pm, &ring, Color::from_rgba(1.0, 1.0, 1.0, 0.85).unwrap(), 3.0 * s);
+                stroke(pm, &ring, Color::from_rgba(1.0, 1.0, 1.0, 0.9).unwrap(), 2.5 * s);
             }
         }
         for p in &sim.particles {
@@ -279,7 +273,7 @@ impl BattlePainter {
         if warm > 0.0 {
             let (digit, frac) = (warm.ceil() as u32, warm.fract());
             let size = 300.0 * (0.7 + 0.3 * frac);
-            self.txt(pm, &digit.to_string(), CX, CY, size, Color::from_rgba(1.0, 1.0, 1.0, 0.25 + 0.6 * frac).unwrap(), Align::Center, 600.0);
+            self.txt(pm, &digit.to_string(), CX, CY, size, Color::from_rgba(1.0, 1.0, 1.0, 0.12 + 0.3 * frac).unwrap(), Align::Center, 600.0);
         } else if sim.cfg.warmup_seconds > 0.0 && go < 0.7 {
             let a = 1.0 - go / 0.7;
             self.txt(pm, "GO!", CX, CY, 260.0 + 160.0 * (1.0 - a), Color::from_rgba(0.98, 0.8, 0.08, a).unwrap(), Align::Center, 900.0);
@@ -294,68 +288,65 @@ impl BattlePainter {
         // always on screen: this is a game, not news
         let s = self.s;
         let amber = hex("#fbbf24");
-        if let Some(p) = rounded_rect((sim::W / 2.0 - 250.0) * s, 34.0 * s, 500.0 * s, 54.0 * s, 27.0 * s) {
-            fill_path(pm, &p, with_alpha(amber, 0.14));
-            stroke(pm, &p, with_alpha(amber, 0.9), 2.5 * s);
+        if let Some(p) = rounded_rect((sim::W / 2.0 - 215.0) * s, 52.0 * s, 430.0 * s, 46.0 * s, 23.0 * s) {
+            stroke(pm, &p, with_alpha(amber, 0.8), 2.0 * s);
         }
-        self.txt(pm, NOT_REAL, sim::W / 2.0, 61.0, 30.0, amber, Align::Center, 460.0);
-        let title = self.title.clone();
-        self.txt(pm, &title, sim::W / 2.0, 158.0, 92.0, Color::WHITE, Align::Center, 1000.0);
+        self.txt(pm, NOT_REAL, sim::W / 2.0, 75.0, 26.0, amber, Align::Center, 400.0);
+        // two big lines, the second in the channel's accent colour
+        let (one, two) = (self.title.clone(), self.title2.clone());
+        self.txt(pm, &one, sim::W / 2.0, 200.0, 108.0, Color::WHITE, Align::Center, 1000.0);
+        self.txt(pm, &two, sim::W / 2.0, 314.0, 108.0, hex(ACCENT), Align::Center, 1000.0);
         if sim.sudden_death() {
             // red and beating: from now on nobody gets a new link
             let beat = 0.75 + 0.25 * (sim.t * 9.0).sin();
-            self.txt(pm, "SUDDEN DEATH · NO NEW LINKS", sim::W / 2.0, 258.0, 48.0, Color::from_rgba(1.0, 0.25, 0.3, beat).unwrap(), Align::Center, 1000.0);
+            self.txt(pm, "SUDDEN DEATH · NO NEW LINKS", sim::W / 2.0, 404.0, 42.0, Color::from_rgba(1.0, 0.25, 0.3, beat).unwrap(), Align::Center, 1000.0);
         } else if sim.winner.is_none() {
             let rules = self.rules.clone();
-            self.txt(pm, &rules, sim::W / 2.0, 258.0, 44.0, Color::from_rgba(0.6, 0.9, 1.0, 0.95).unwrap(), Align::Center, 1000.0);
+            self.txt(pm, &rules, sim::W / 2.0, 404.0, 38.0, Color::from_rgba(1.0, 1.0, 1.0, 0.55).unwrap(), Align::Center, 1000.0);
         }
         // the strip YouTube covers with its own title: nothing that must be read
-        self.txt(pm, "LAST FLAG STANDING WINS", sim::W / 2.0, 1712.0, 40.0, Color::from_rgba(1.0, 1.0, 1.0, 0.3).unwrap(), Align::Center, 800.0);
         if !self.channel.is_empty() {
             let ch = format!("{} · a new battle every day", self.channel);
-            self.txt(pm, &ch, sim::W / 2.0, 1772.0, 30.0, Color::from_rgba(1.0, 1.0, 1.0, 0.3).unwrap(), Align::Center, 800.0);
+            self.txt(pm, &ch, sim::W / 2.0, 1775.0, 30.0, Color::from_rgba(1.0, 1.0, 1.0, 0.28).unwrap(), Align::Center, 800.0);
         }
     }
 
-    /// Who is still in and with how many links: two columns under the arena, clear of
-    /// YouTube's buttons on the right and of the strip at the bottom it covers.
+    /// One row under the arena: each flag with its number of links below it, or a
+    /// crossed-out flag and OUT. Kept left of YouTube's buttons and above the strip
+    /// it covers at the bottom.
     fn paint_board(&mut self, pm: &mut Pixmap, sim: &Sim) {
         let n = sim.balls.len();
-        let per_col = n.div_ceil(2);
-        let (top, step) = (1420.0, (258.0 / per_col as f32).min(86.0));
-        let (left, width, gap) = (40.0, 425.0, 20.0);
-        // every ball keeps its row for the whole fight: rows that swap places all the
-        // time are unreadable
-        let slot = |i: usize| ((i / per_col) as f32, top + (i % per_col) as f32 * step);
-        let most = sim.balls.iter().map(|b| b.links.len()).max().unwrap_or(1).max(10) as f32;
+        let (left, right) = (100.0, 900.0);
+        let step = if n > 1 { (right - left) / (n - 1) as f32 } else { 0.0 };
         let s = self.s;
-        let big = step >= 80.0;
         for i in 0..n {
-            let (column, y) = slot(i);
-            let x0 = left + column * (width + gap);
+            let x = if n > 1 { left + i as f32 * step } else { sim::W / 2.0 };
             let b = &sim.balls[i];
-            let a = if b.alive { 1.0 } else { 0.38 };
-            if let Some(p) = rounded_rect(x0 * s, (y - step * 0.45) * s, width * s, step * 0.9 * s, 16.0 * s) {
-                fill_path(pm, &p, Color::from_rgba(1.0, 1.0, 1.0, 0.08 * a).unwrap());
-                if b.alive {
-                    stroke(pm, &p, col(self.colors[i], 0.55), 2.0 * s);
-                }
-            }
             let icon = &self.icons[i];
-            let paint = PixmapPaint { opacity: a, ..Default::default() };
-            pm.draw_pixmap(((x0 + 12.0) * s).round() as i32, (y * s - icon.height() as f32 / 2.0).round() as i32, icon.as_ref(), &paint, Transform::identity(), None);
+            let paint = PixmapPaint { opacity: if b.alive { 1.0 } else { 0.3 }, ..Default::default() };
+            pm.draw_pixmap((x * s - icon.width() as f32 / 2.0).round() as i32, (BOARD_Y * s - icon.height() as f32 / 2.0).round() as i32, icon.as_ref(), &paint, Transform::identity(), None);
             let name = self.fighters[i].name.clone();
-            self.txt(pm, &name, x0 + 82.0, y, if big { 38.0 } else { 32.0 }, Color::from_rgba(1.0, 1.0, 1.0, a).unwrap(), Align::Left, 170.0);
+            let room = (step - 14.0).clamp(60.0, 170.0);
             if b.alive {
-                // bar of links, the count at its right end
-                let bw = 82.0 * (b.links.len() as f32 / most).min(1.0);
-                if let Some(p) = rounded_rect((x0 + 262.0) * s, (y - 8.0) * s, bw.max(4.0) * s, 16.0 * s, 8.0 * s) {
-                    fill_path(pm, &p, col(self.colors[i], 0.95));
+                if let Some(ring) = PathBuilder::from_circle(x * s, BOARD_Y * s, ICON / 2.0 * s) {
+                    stroke(pm, &ring, col(self.colors[i], 1.0), 3.0 * s);
                 }
                 let count = b.links.len().to_string();
-                self.txt(pm, &count, x0 + width - 14.0, y, if big { 42.0 } else { 34.0 }, col(self.colors[i], 1.0), Align::Right, 64.0);
+                self.txt(pm, &count, x, BOARD_Y + 88.0, 56.0, Color::WHITE, Align::Center, room);
+                self.txt(pm, &name, x, BOARD_Y + 140.0, 26.0, Color::from_rgba(1.0, 1.0, 1.0, 0.6).unwrap(), Align::Center, room);
             } else {
-                self.txt(pm, "OUT", x0 + width - 14.0, y, if big { 34.0 } else { 28.0 }, Color::from_rgba(1.0, 0.3, 0.35, 0.9).unwrap(), Align::Right, 90.0);
+                // crossed out
+                let k = ICON * 0.24;
+                let mut pb = PathBuilder::new();
+                pb.move_to((x - k) * s, (BOARD_Y - k) * s);
+                pb.line_to((x + k) * s, (BOARD_Y + k) * s);
+                pb.move_to((x + k) * s, (BOARD_Y - k) * s);
+                pb.line_to((x - k) * s, (BOARD_Y + k) * s);
+                if let Some(path) = pb.finish() {
+                    stroke(pm, &path, hex("#ef4444"), 5.0 * s);
+                }
+                self.txt(pm, "OUT", x, BOARD_Y + 88.0, 42.0, Color::from_rgba(1.0, 1.0, 1.0, 0.35).unwrap(), Align::Center, room);
+                self.txt(pm, &name, x, BOARD_Y + 140.0, 26.0, Color::from_rgba(1.0, 1.0, 1.0, 0.25).unwrap(), Align::Center, room);
             }
         }
     }
@@ -414,12 +405,9 @@ pub fn render(dir: &Path, cfg: &crate::config::VideoConfig, preview: bool, audio
     let ch = crate::config::ChannelConfig::load_or_default(Path::new("channel.toml"))?;
     let (scale, fps) = if preview { (0.5, 30u32) } else { (1.0, 60u32) };
     let (w, h) = ((1080.0 * scale) as u32, (1920.0 * scale) as u32);
-    // clear title: what this is ("FLAG BATTLE: EUROPE #1"), then the question and the rule
-    let title = if cfg.title.is_empty() { "FLAG BATTLE".to_string() } else { cfg.title.to_uppercase() };
-    let hook = if cfg.hook.is_empty() { "Who will win?" } else { cfg.hook.as_str() };
-    let rule = if cfg.subtitle.is_empty() { "Lose every link and you're out" } else { cfg.subtitle.as_str() };
-    let rules = format!("{hook} {rule}");
-    let mut painter = BattlePainter::new(w, h, &title, &rules, &ch.name, fighters, cfg.battle.ball_radius);
+    let title = if cfg.title.is_empty() { "Flag Battle" } else { cfg.title.as_str() };
+    let rules = if cfg.subtitle.is_empty() { "Lose every link and you're out".to_string() } else { cfg.subtitle.clone() };
+    let mut painter = BattlePainter::new(w, h, title, &rules, &ch.name, fighters, cfg.battle.ball_radius);
 
     // pass 1: the fight decides the sound track and the length
     let (events, secs, _) = dry_run(&cfg.battle, painter.colors());
@@ -484,17 +472,17 @@ mod tests {
     fn frame_shows_title_board_and_then_the_winner() {
         let (fighters, _) = load(&week(SIX)).unwrap();
         let cfg = BattleConfig::default();
-        let mut p = BattlePainter::new(540, 960, "FLAG BATTLE: EUROPE #1", "Who will win? Lose every link and you're out", "GlobeMetrics", fighters, cfg.ball_radius);
+        let mut p = BattlePainter::new(540, 960, "FLAG BATTLE: EUROPE #1", "Lose every link and you're out", "GlobeMetrics", fighters, cfg.ball_radius);
         let mut sim = Sim::new(&cfg, p.colors());
         let mut pm = Pixmap::new(540, 960).unwrap();
         sim.step(1.0 / 60.0);
         p.paint(&mut pm, &sim);
-        for want in ["FLAG BATTLE: EUROPE #1", "Who will win? Lose every link and you're out", NOT_REAL, "Germany", "Poland"] {
+        for want in ["FLAG BATTLE", "EUROPE #1", "Lose every link and you're out", NOT_REAL, "Germany", "Poland", "5"] {
             assert!(p.last_strings.iter().any(|s| s == want), "{want}: {:?}", p.last_strings);
         }
-        // the arena border is white at its top point
+        // the arena ring is light grey at its top point
         let px = p.backdrop.pixel(270, ((CY - R) * 0.5) as u32).unwrap();
-        assert!(px.red() > 200 && px.green() > 200 && px.blue() > 200, "{px:?}");
+        assert!(px.red() > 140 && px.green() > 140 && px.blue() > 150, "{px:?}");
         while !sim.finished() {
             sim.step(1.0 / 60.0);
             p.paint(&mut pm, &sim);

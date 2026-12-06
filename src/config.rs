@@ -80,7 +80,7 @@ pub struct BattleConfig {
 
 impl Default for BattleConfig {
     fn default() -> Self {
-        Self { seed: 1, speed: 620.0, ball_radius: 58.0, starting_links: 5, links_per_bounce: 3, links_per_opponent: 0, link_spread: 1.6, warmup_seconds: 3.0, cut_shield_seconds: 0.3, sudden_death_seconds: 30.0, max_seconds: 52.0 }
+        Self { seed: 1, speed: 620.0, ball_radius: 34.0, starting_links: 5, links_per_bounce: 3, links_per_opponent: 0, link_spread: 0.1, warmup_seconds: 3.0, cut_shield_seconds: 0.3, sudden_death_seconds: 30.0, max_seconds: 52.0 }
     }
 }
 
