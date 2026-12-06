@@ -25,7 +25,7 @@ const ACCENT: &str = "#22d3ee";
 /// Scoreboard flag size.
 const ICON: f32 = 82.0;
 /// Centre line of the scoreboard flags.
-const BOARD_Y: f32 = 1525.0;
+const BOARD_Y: f32 = 1548.0;
 pub const NOT_REAL: &str = "SIMULATION · NOT REAL";
 
 #[derive(Debug, Clone)]
@@ -288,26 +288,26 @@ impl BattlePainter {
         // always on screen: this is a game, not news
         let s = self.s;
         let amber = hex("#fbbf24");
-        if let Some(p) = rounded_rect((sim::W / 2.0 - 215.0) * s, 52.0 * s, 430.0 * s, 46.0 * s, 23.0 * s) {
+        if let Some(p) = rounded_rect((sim::W / 2.0 - 215.0) * s, 44.0 * s, 430.0 * s, 46.0 * s, 23.0 * s) {
             stroke(pm, &p, with_alpha(amber, 0.8), 2.0 * s);
         }
-        self.txt(pm, NOT_REAL, sim::W / 2.0, 75.0, 26.0, amber, Align::Center, 400.0);
+        self.txt(pm, NOT_REAL, sim::W / 2.0, 67.0, 26.0, amber, Align::Center, 400.0);
         // two big lines, the second in the channel's accent colour
         let (one, two) = (self.title.clone(), self.title2.clone());
-        self.txt(pm, &one, sim::W / 2.0, 200.0, 108.0, Color::WHITE, Align::Center, 1000.0);
-        self.txt(pm, &two, sim::W / 2.0, 314.0, 108.0, hex(ACCENT), Align::Center, 1000.0);
+        self.txt(pm, &one, sim::W / 2.0, 186.0, 104.0, Color::WHITE, Align::Center, 1000.0);
+        self.txt(pm, &two, sim::W / 2.0, 294.0, 104.0, hex(ACCENT), Align::Center, 1000.0);
         if sim.sudden_death() {
             // red and beating: from now on nobody gets a new link
             let beat = 0.75 + 0.25 * (sim.t * 9.0).sin();
-            self.txt(pm, "SUDDEN DEATH · NO NEW LINKS", sim::W / 2.0, 404.0, 42.0, Color::from_rgba(1.0, 0.25, 0.3, beat).unwrap(), Align::Center, 1000.0);
+            self.txt(pm, "SUDDEN DEATH · NO NEW LINKS", sim::W / 2.0, 376.0, 40.0, Color::from_rgba(1.0, 0.25, 0.3, beat).unwrap(), Align::Center, 1000.0);
         } else if sim.winner.is_none() {
             let rules = self.rules.clone();
-            self.txt(pm, &rules, sim::W / 2.0, 404.0, 38.0, Color::from_rgba(1.0, 1.0, 1.0, 0.55).unwrap(), Align::Center, 1000.0);
+            self.txt(pm, &rules, sim::W / 2.0, 376.0, 36.0, Color::from_rgba(1.0, 1.0, 1.0, 0.55).unwrap(), Align::Center, 1000.0);
         }
         // the strip YouTube covers with its own title: nothing that must be read
         if !self.channel.is_empty() {
             let ch = format!("{} · a new battle every day", self.channel);
-            self.txt(pm, &ch, sim::W / 2.0, 1775.0, 30.0, Color::from_rgba(1.0, 1.0, 1.0, 0.28).unwrap(), Align::Center, 800.0);
+            self.txt(pm, &ch, sim::W / 2.0, 1795.0, 30.0, Color::from_rgba(1.0, 1.0, 1.0, 0.28).unwrap(), Align::Center, 800.0);
         }
     }
 
