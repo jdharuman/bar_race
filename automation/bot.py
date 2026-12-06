@@ -39,6 +39,7 @@ REPORTED = (0, 1, 2, 4, 70)  # exit codes after which `daily.py request` already
 HELP = ("barrace bot\n"
         "/status – what is happening now, and the mode (automatic or paused)\n"
         "/topics – what the next run makes, and how many topics are left\n"
+        "/plan – the daily line-up: every video format, how many a night, and the next run's titles\n"
         "/schedule – which Shorts go public next, with their Studio links\n"
         "/skip words – remove a waiting topic (a few words of its title)\n"
         "/pause – keep new uploads private and stop the trend scout (/resume undoes it)\n"
@@ -51,8 +52,16 @@ HELP = ("barrace bot\n"
         "/cancel – stop filling in /new\n"
         "Every night at 02:00: trend scout, six Shorts, scheduled to go public through "
         "the day. Mondays: the before/after report.")
+FORMATS = {"race": "bar chart race over the years",
+           "pillars": "ranking as pillars or a countdown",
+           "lines": "line chart (share prices or a comparison)",
+           "stocks": "share prices as a line chart",
+           "compare": "two or more things compared as a line chart",
+           "battle": "flag battle, a physics game between six flags (simulation)",
+           "quiz": "quiz Short (flags, capitals, which is bigger); fills the quota left"}
 COMMANDS = [("new", "Make a one-off video"), ("status", "Is a video being made?"),
-            ("topics", "Next run and topics left"), ("preview", "Watch a recent Short here"),
+            ("topics", "Next run and topics left"),
+            ("plan", "Daily formats and the next run's line-up"), ("preview", "Watch a recent Short here"),
             ("grow", "Growth review: analyse and adjust topics"),
             ("retry", "Retry the last failed request"),
             ("pause", "Keep new uploads private"), ("resume", "Publish automatically again"),
@@ -153,6 +162,8 @@ class Bot:
             self.say(chat, self.status())
         elif cmd == "/topics":
             self.say(chat, self.topics())
+        elif cmd == "/plan":
+            self.say(chat, self.plan())
         elif cmd == "/preview":
             self.preview_menu(chat)
         elif cmd == "/grow":
@@ -219,12 +230,10 @@ class Bot:
                 f"YouTube quota today: {q.used:,} of {q.limit:,} units used "
                 f"(a Short needs {daily.COST_VIDEO:,}).")
 
-    def topics(self) -> str:
-        try:
-            topics = daily.read_rows(self.root / "topics.csv")
-            done = daily.read_rows(self.root / "topics_done.csv")
-        except daily.BadFile as e:
-            return f"❌ {e}"
+    def next_run(self):
+        """(run time, quota, units left, plan, topics.csv rows) for the next nightly run."""
+        topics = daily.read_rows(self.root / "topics.csv")
+        done = daily.read_rows(self.root / "topics_done.csv")
         now = self.now()
         run = now.replace(hour=RUN_HOUR, minute=0, second=0, microsecond=0)
         if run <= now:
@@ -232,7 +241,37 @@ class Bot:
         q = daily.Quota(self.root, day=daily.quota_day(run))  # spent earlier that Pacific day
         left = q.left()
         quiz_done = [r.get("title", "") for r in done if r.get("style", "").lower() == "quiz"]
-        plan = daily.plan_night(topics, quiz_done, run.date(), left, done)
+        return run, q, left, daily.plan_night(topics, quiz_done, run.date(), left, done), topics
+
+    def plan(self) -> str:
+        """The daily line-up: each format with how many a night, then the next run's titles."""
+        try:
+            run, _, _, plan, _ = self.next_run()
+        except daily.BadFile as e:
+            return f"❌ {e}"
+        slots = []
+        for slot, _ in plan:
+            if slot not in slots:
+                slots.append(slot)
+        n = sum(1 for _, r in plan if r)
+        lines = [f"🎬 Daily plan: {n} Short{'' if n == 1 else 's'} a night", "",
+                 "Formats:"]
+        lines += [f"• {s} ×{sum(1 for x, _ in plan if x == s)} – {FORMATS.get(s, s)}" for s in slots]
+        lines += ["", f"📅 Next run, {run:%a %d %b, %H:%M}:"]
+        for i, (slot, r) in enumerate(plan, 1):
+            title = (r.get("title") or r.get("youtube_url")) if r else "(no topic – slot skipped)"
+            lines.append(f"{i}. {slot}: {title}" + (" (auto)" if r and r.get("generated") else ""))
+        lines += ["", "⏸ Paused: uploads stay private (/resume)" if daily.paused(self.root) else
+                  "Go public by themselves, spread 08:00–23:00 (/schedule)"
+                  if daily.publish_on(self.root) else "Uploads stay private until you publish them",
+                  "/topics shows how many topics are left."]
+        return "\n".join(lines)
+
+    def topics(self) -> str:
+        try:
+            run, q, left, plan, topics = self.next_run()
+        except daily.BadFile as e:
+            return f"❌ {e}"
         made = [r for _, r in plan if r]
         lines = [f"📅 Next run: {run:%a %d %b, %H:%M}",
                  f"YouTube quota for it: {left:,} of {q.limit:,} units left → {len(made)} Short{'' if len(made) == 1 else 's'}", ""]

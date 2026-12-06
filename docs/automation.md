@@ -392,7 +392,8 @@ and the weekly comparison count them as style `countdown`.
 
 ## More bot commands
 
-`/schedule` (what goes public next, with Studio links), `/skip <words>` (remove
+`/plan` (the daily line-up: every video format with how many a night, then the
+next run's titles in order), `/schedule` (what goes public next, with Studio links), `/skip <words>` (remove
 a waiting topic; logged in `videos/growth/dropped.csv`), `/report` (the Monday
 before/after comparison, any day).
 

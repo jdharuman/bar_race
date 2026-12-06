@@ -246,6 +246,25 @@ def test_topics_shows_next_run_and_what_is_left(tmp_path, monkeypatch):
     assert "Graph topics by theme: india 1 · no theme 1 · sports 1" in t
 
 
+def test_plan_lists_formats_and_next_titles(tmp_path, monkeypatch):
+    from datetime import datetime, timezone, timedelta
+    monkeypatch.delenv("BARRACE_MAIN")
+    monkeypatch.delenv("BARRACE_QUIZ")
+    monkeypatch.setenv("BARRACE_SLOTS", "race,pillars,pillars,battle")
+    daily.write_rows(tmp_path / "topics.csv", daily.TOPIC_COLS,
+                     [{"style": "race", "title": "R one"}, {"style": "pillars", "title": "P one"}])
+    b, tg, _ = make(tmp_path)
+    b.now = lambda: datetime(2026, 11, 23, 15, 0, tzinfo=timezone(timedelta(hours=1)))
+    b.handle(msg("/plan"))
+    t = tg.texts()[-1]
+    assert "Daily plan: 6 Shorts a night" in t
+    assert "• race ×1 – bar chart race" in t and "• pillars ×2 –" in t
+    assert "• battle ×1 – flag battle" in t and "• quiz ×3 –" in t
+    assert "Next run, Tue 24 Nov, 02:00:" in t
+    assert "1. race: R one\n2. pillars: P one\n3. pillars: (no topic – slot skipped)" in t
+    assert "4. battle: Flag Battle: Europe #1 (auto)" in t and "/plan" in bot.HELP
+
+
 def test_topics_counts_quota_already_used_in_the_same_pacific_day(tmp_path, monkeypatch):
     from datetime import datetime, timezone, timedelta
     monkeypatch.delenv("BARRACE_MAIN")
