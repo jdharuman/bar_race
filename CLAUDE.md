@@ -3,7 +3,9 @@
 barrace makes data-visualization YouTube Shorts (9:16) every night from a topic
 list: one per graph slot (race, pillars, optionally stocks/compare), then quiz
 Shorts (flags, capitals, "which is bigger", researched quizzes) until the API
-quota is used (16:9 main videos only with `BARRACE_MAIN=on`). With
+quota is used (16:9 main videos only with `BARRACE_MAIN=on`). The `battle` slot
+adds one flag battle a night: a generated physics game between six flags
+(`automation/battle.py`, `src/battle/`), no research. With
 `BARRACE_SCOUT=daily` a trend scout adds up to 3 timely topics before each run;
 with `BARRACE_PUBLISH=on` uploads are scheduled to go public by themselves. Rust renderer in `src/`, daily pipeline in
 `automation/`, n8n workflow in `n8n/`. Human runbook: `docs/automation.md`.

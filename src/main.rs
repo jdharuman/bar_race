@@ -1,5 +1,6 @@
 mod camera;
 mod config;
+mod battle;
 mod countdown;
 mod data;
 mod draw;
@@ -89,6 +90,11 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             println!("items: {}", r.items);
             if r.style == config::Style::Pillars || r.style == config::Style::Countdown {
                 println!("pillars: {}", r.items);
+            } else if r.style == config::Style::Battle {
+                println!("balls: {}", r.items);
+                for w in r.warnings.iter().filter_map(|w| w.strip_prefix("winner: ")) {
+                    println!("winner: {w}");
+                }
             } else if r.style == config::Style::Quiz {
                 println!("questions: {}", r.items);
             } else {
@@ -96,7 +102,7 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             }
             println!("estimated: {:.1}%", r.estimated_share * 100.0);
             println!("reviewed: {}", if r.reviewed { "yes" } else { "no" });
-            for w in &r.warnings {
+            for w in r.warnings.iter().filter(|w| !w.starts_with("winner: ")) {
                 println!("warning: {w}");
             }
             for e in &r.errors {

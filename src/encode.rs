@@ -19,6 +19,8 @@ pub struct Encoder {
     tmp: PathBuf,
     audio: Option<AudioSpec>,
     cues: Cues,
+    /// A finished effects track (WAV) mixed over the music.
+    track: Option<PathBuf>,
     fps: u32,
     frames: u64,
 }
@@ -38,7 +40,12 @@ impl Encoder {
             Err(e) => return Err(e).context("starting ffmpeg"),
         };
         let stdin = child.stdin.take();
-        Ok(Encoder { child, stdin, out: out.to_path_buf(), tmp, audio, cues: Cues::default(), fps, frames: 0 })
+        Ok(Encoder { child, stdin, out: out.to_path_buf(), tmp, audio, cues: Cues::default(), track: None, fps, frames: 0 })
+    }
+
+    /// Mix this finished effects track (a WAV made by the caller) into the sound.
+    pub fn set_track(&mut self, wav: PathBuf) {
+        self.track = Some(wav);
     }
 
     pub fn write_frame(&mut self, rgba: &[u8]) -> Result<()> {
@@ -78,7 +85,11 @@ impl Encoder {
             }
             None => None,
         };
-        let graph = self.cues.filter(music, duration);
+        let track = self.track.as_ref().map(|t| {
+            cmd.arg("-i").arg(t);
+            if music.is_some() { "2:a" } else { "1:a" }
+        });
+        let graph = self.cues.filter(music, track, duration);
         if std::env::var_os("BARRACE_AUDIO_DEBUG").is_some() {
             std::fs::write(self.out.with_extension("graph.txt"), &graph).ok();
         }
@@ -90,6 +101,9 @@ impl Encoder {
             bail!("ffmpeg audio mix failed: {}", String::from_utf8_lossy(&mux.stderr).trim());
         }
         std::fs::remove_file(&self.tmp).ok();
+        if let Some(t) = &self.track {
+            std::fs::remove_file(t).ok();
+        }
         Ok(())
     }
 }

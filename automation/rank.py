@@ -66,7 +66,7 @@ def score(row: dict, sc: dict[str, float]) -> float:
 
 
 def _fixed(row: dict, i: int) -> bool:
-    return row.get("style", "").lower() == "quiz" or row.get("comment", "").strip().lower().startswith("pin:")
+    return row.get("style", "").lower() in ("quiz", "battle") or row.get("comment", "").strip().lower().startswith("pin:")
 
 
 def rerank(topics: list[dict], sc: dict[str, float]) -> list[dict]:

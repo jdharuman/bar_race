@@ -35,6 +35,7 @@ pub fn run(week_dir: &Path) -> Result<Report> {
             return Ok(r);
         }
         Some(c) if c.style == Style::Quiz => return run_quiz(week_dir, c.reviewed),
+        Some(c) if c.style == Style::Battle => return run_battle(week_dir, c),
         None if pillars_files => return run_pillars(week_dir, VideoConfig::default(), cfg_err.into_iter().collect()),
         _ => {}
     }
@@ -88,6 +89,28 @@ fn run_quiz(week_dir: &Path, reviewed: bool) -> Result<Report> {
         estimated_share: 0.0,
         reviewed,
         style: Style::Quiz,
+    })
+}
+
+/// Tether battle: battle.csv must load; the fight is run once (no drawing) so the
+/// report can name the winner and the length ("winner: Germany after 41 s").
+fn run_battle(week_dir: &Path, cfg: &VideoConfig) -> Result<Report> {
+    let (fighters, errors) = crate::battle::load(week_dir)?;
+    let mut warnings = Vec::new();
+    if errors.is_empty() {
+        let (name, secs) = crate::battle::winner(week_dir, cfg)?;
+        warnings.push(format!("winner: {name} after {secs:.0} s"));
+    }
+    Ok(Report {
+        errors,
+        warnings,
+        items: fighters.len(),
+        first: 0.0,
+        last: 0.0,
+        granularity: crate::data::Granularity::Year,
+        estimated_share: 0.0,
+        reviewed: cfg.reviewed,
+        style: Style::Battle,
     })
 }
 

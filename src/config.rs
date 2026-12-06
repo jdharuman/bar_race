@@ -42,6 +42,46 @@ pub struct VideoConfig {
     /// Short question shown over the first seconds of the Short ("Who overtakes
     /// Germany?"). Empty = a generic one for the style.
     pub hook: String,
+    /// Tether battle settings (style = "battle").
+    pub battle: BattleConfig,
+}
+
+/// Tether battle: balls bounce in a round arena, each tied to the wall by links;
+/// a ball's body cuts the others' links and a ball with no link left is out.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BattleConfig {
+    /// Same seed, same fight.
+    pub seed: u64,
+    /// Ball speed in pixels per second on the 1080x1920 frame.
+    pub speed: f32,
+    pub ball_radius: f32,
+    pub starting_links: usize,
+    /// Links a wall bounce adds, whatever the number of balls left.
+    pub links_per_bounce: usize,
+    /// Extra links a wall bounce adds for every other ball still in. With many balls
+    /// a link is cut within a second, so a fixed number per bounce ends the fight at
+    /// once; this keeps every stage of it about equally hard.
+    pub links_per_opponent: usize,
+    /// Angle (radians) of arena wall over which one bounce's new links are spread
+    /// around the bounce point. Narrow = a bundle that one crossing ball cuts whole.
+    pub link_spread: f32,
+    /// Opening in which balls bounce and collect links but nothing is cut yet
+    /// (3 · 2 · 1 · GO). Without it most balls are out before their first bounce.
+    pub warmup_seconds: f32,
+    /// After losing a link a ball's other links are safe for this long. Without it
+    /// six balls cut each other's links faster than any bounce can replace them.
+    pub cut_shield_seconds: f32,
+    /// From this second on wall bounces add no links, so the fight ends. 0 = never.
+    pub sudden_death_seconds: f32,
+    /// At this second the ball with the most links wins. 0 = no limit.
+    pub max_seconds: f32,
+}
+
+impl Default for BattleConfig {
+    fn default() -> Self {
+        Self { seed: 1, speed: 620.0, ball_radius: 58.0, starting_links: 5, links_per_bounce: 3, links_per_opponent: 0, link_spread: 1.6, warmup_seconds: 3.0, cut_shield_seconds: 0.3, sudden_death_seconds: 30.0, max_seconds: 52.0 }
+    }
 }
 
 impl Default for VideoConfig {
@@ -68,6 +108,7 @@ impl Default for VideoConfig {
             rebase: None,
             look: Look::Default,
             hook: String::new(),
+            battle: BattleConfig::default(),
         }
     }
 }
@@ -88,6 +129,19 @@ impl VideoConfig {
         }
         if self.hook.chars().count() > 40 {
             p.push(format!("hook must be at most 40 characters (got {})", self.hook.chars().count()));
+        }
+        let b = &self.battle;
+        if !(20.0..=110.0).contains(&b.ball_radius) || !(100.0..=2000.0).contains(&b.speed) {
+            p.push("[battle] ball_radius must be 20–110 and speed 100–2000".to_string());
+        }
+        if !(1..=50).contains(&b.starting_links) || b.links_per_bounce > 10 || b.links_per_opponent > 5 {
+            p.push("[battle] starting_links must be 1–50 and links_per_bounce 0–10".to_string());
+        }
+        if !(0.0..=10.0).contains(&b.warmup_seconds) || !(0.0..=2.0).contains(&b.cut_shield_seconds) || !(0.0..=6.3).contains(&b.link_spread) {
+            p.push("[battle] warmup_seconds must be 0–10, cut_shield_seconds 0–2 and link_spread 0–6.3".to_string());
+        }
+        if !(5.0..=170.0).contains(&b.max_seconds) || b.sudden_death_seconds < 0.0 {
+            p.push("[battle] max_seconds must be 5–170 and sudden_death_seconds ≥ 0".to_string());
         }
         if !(8.0..=180.0).contains(&self.short_seconds) {
             p.push(format!("short_seconds must be 8–180 (got {})", self.short_seconds));
@@ -146,6 +200,8 @@ pub enum Style {
     Quiz,
     /// Top-10 countdown Short, #10 to #1 (pillars.csv, ranked by value).
     Countdown,
+    /// Tether battle Short: a physics game between flags (battle.csv).
+    Battle,
 }
 
 /// Visual look of the line chart.

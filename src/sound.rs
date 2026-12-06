@@ -95,7 +95,9 @@ impl Cues {
 
     /// ffmpeg -filter_complex for `duration` seconds: music from input `music` (an
     /// input label like "1:a", None = silence) plus the cues, output label [aout].
-    pub fn filter(&self, music: Option<&str>, duration: f64) -> String {
+    /// `track` is an input holding a finished effects track (the battle's own
+    /// sounds): mixed in as it is, the music does not dip under it.
+    pub fn filter(&self, music: Option<&str>, track: Option<&str>, duration: f64) -> String {
         let d = duration.max(0.1);
         let mut g = Vec::new();
         match music {
@@ -124,7 +126,12 @@ impl Cues {
             }
         }
         let master = "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[aout]";
-        if fx.is_empty() {
+        if let Some(t) = track {
+            // the track is busy all the time: quieter music under it instead of ducking
+            g.push(format!("[{t}]aformat=sample_rates=48000:channel_layouts=stereo,apad,atrim=0:{d:.3}[trk]"));
+            g.push("[mus]volume=0.45[musq]".into());
+            g.push(format!("[musq][trk]{}amix=inputs={}:normalize=0:duration=first,{master}", fx.concat(), 2 + fx.len()));
+        } else if fx.is_empty() {
             g.push(format!("[mus]{master}"));
         } else {
             g.push(format!(
@@ -161,7 +168,7 @@ mod tests {
         c.add(0.0, Sfx::Boom);
         c.add(2.5, Sfx::Tick);
         c.add(3.5, Sfx::Tick);
-        let f = c.filter(Some("1:a"), 30.0);
+        let f = c.filter(Some("1:a"), None, 30.0);
         assert!(f.contains("[1:a]aformat"));
         assert!(f.contains("adelay=3500:all=1[tick1]"));
         // the second and third chime are not the first one again
@@ -169,7 +176,7 @@ mod tests {
         for t in [1.0, 5.0, 9.0] {
             d.add(t, Sfx::Ding);
         }
-        let g = d.filter(None, 12.0);
+        let g = d.filter(None, None, 12.0);
         assert!(g.contains("1318.5") && g.contains("1174.7") && g.contains("1568"));
         assert!(!f.contains("asplit=2[tick"));
         assert!(f.contains("sidechaincompress"));
@@ -178,8 +185,16 @@ mod tests {
     }
 
     #[test]
+    fn filter_with_an_effects_track() {
+        let f = Cues::default().filter(Some("1:a"), Some("2:a"), 20.0);
+        assert!(f.contains("[2:a]aformat") && f.contains("[musq][trk]amix=inputs=2"));
+        assert!(!f.contains("sidechain"));
+        assert!(f.ends_with("[aout]"));
+    }
+
+    #[test]
     fn filter_without_effects_or_music() {
-        let f = Cues::default().filter(None, 10.0);
+        let f = Cues::default().filter(None, None, 10.0);
         assert!(f.starts_with("anullsrc"));
         assert!(!f.contains("sidechain"));
         assert!(f.contains("loudnorm=I=-14"));

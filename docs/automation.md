@@ -350,6 +350,33 @@ everything tonight: `systemctl --user stop n8n`.
   views per Short at the 2-day check and % watched, before and after
   2026-12-04 (`views.CHANGE`). Read-only.
 
+## Flag battle (one a night with the `battle` slot)
+
+`style = "battle"` renders a physics game: the balls of `battle.csv`
+(`name,image,color`, 2–8 rows) bounce in a round arena, each tied to the wall by
+links. A ball's body cuts the others' links, a wall bounce adds new ones, a ball
+with no link left is out, the last one wins. The sounds (bounce notes climbing a
+pentatonic scale, a snip per cut, a boom per knock-out) are made from the fight
+itself and mixed over a track from `music/battle/` (or `music/`).
+
+`[battle]` in `video.toml` sets it up (defaults in brackets): `seed` (1),
+`speed` (620 px/s), `ball_radius` (58), `starting_links` (5), `links_per_bounce`
+(3), `links_per_opponent` (0), `link_spread` (1.6 rad), `warmup_seconds` (3: the
+3·2·1 opening, nothing is cut), `cut_shield_seconds` (0.3: after losing a link a
+ball is safe this long; shrinks to 0 by sudden death), `sudden_death_seconds`
+(30: no new links, balls speed up), `max_seconds` (52: most links wins).
+`barrace validate` runs the fight without drawing and prints
+`winner: <name> after <n> s`.
+
+Nightly: add `battle` to `BARRACE_SLOTS` (e.g. `race,pillars,stocks,battle`).
+`automation/battle.py` then makes one a night without research: titles rotate
+`Flag Battle: Europe / World / Americas / Asia Pacific / Africa #N`, the six
+flags come from a fixed list (countries with a war in progress are left out,
+rule 7), and the first seed whose fight lasts 30–46 s is used. Title and
+description never say who wins; the description says it is a random game that
+says nothing about the real countries. A `battle` row in `topics.csv`
+(`battle,Flag Battle: Europe #7`) is made first if you add one by hand.
+
 ## Top-10 countdown (built, switched off)
 
 `style = "countdown"` in `video.toml` renders `pillars.csv` as a 38-second

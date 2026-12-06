@@ -55,8 +55,8 @@ pub fn thumb(week_dir: &Path, year: Option<f64>) -> Result<PathBuf> {
     if cfg.style == Style::Lines {
         return thumb_lines(week_dir, &cfg);
     }
-    if cfg.style == Style::Quiz || cfg.style == Style::Countdown {
-        bail!("quiz and countdown videos are Shorts only: YouTube picks the Short's thumbnail");
+    if cfg.style == Style::Quiz || cfg.style == Style::Countdown || cfg.style == Style::Battle {
+        bail!("quiz, battle and countdown videos are Shorts only: YouTube picks the Short's thumbnail");
     }
     let ds = Dataset::load(week_dir)?;
     let ch = ChannelConfig::load_or_default(Path::new("channel.toml"))?;
@@ -361,6 +361,12 @@ pub fn render(week_dir: &Path, fmt: Format, opts: &RenderOpts) -> Result<PathBuf
             bail!("countdown videos are Shorts only: render with --format short");
         }
         return crate::countdown::render(week_dir, &cfg, preview, |secs| resolve_audio(&cfg, week_dir, opts, secs));
+    }
+    if cfg.style == Style::Battle {
+        if fmt == Format::Main {
+            bail!("battle videos are Shorts only: render with --format short");
+        }
+        return crate::battle::render(week_dir, &cfg, preview, |secs| resolve_audio(&cfg, week_dir, opts, secs));
     }
     if cfg.style == Style::Quiz {
         if fmt == Format::Main {

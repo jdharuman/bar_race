@@ -223,3 +223,24 @@ fn pillars_refuses_unreviewed() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("reviewed"));
 }
+
+#[test]
+fn battle_validates_and_renders_a_short_with_sound() {
+    let dir = temp_fixture(Some("title = \"Flag Battle\"\nstyle = \"battle\"\nreviewed = true\n\n[battle]\nseed = 2\nmax_seconds = 8\nsudden_death_seconds = 5\nwarmup_seconds = 1\n"));
+    std::fs::write(dir.join("battle.csv"), "name,image,color\nGermany,,#facc15\nFrance,,#3b82f6\nItaly,,#22c55e\n").unwrap();
+    let v = run_in(&dir, &["validate", "."]);
+    let out = String::from_utf8_lossy(&v.stdout).to_string();
+    assert!(v.status.success(), "{out}");
+    assert!(out.contains("balls: 3") && out.contains("winner: "), "{out}");
+    let r = run_in(&dir, &["render", ".", "--format", "short", "--preview", "--no-music"]);
+    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    let (w, h, fps, secs, audio) = probe(&dir.join("out/short.mp4"));
+    assert_eq!((w, h, fps.as_str()), (540, 960, "30/1"));
+    assert!(secs > 3.0 && secs <= 11.5, "{secs}");
+    assert!(audio);
+    assert!(!dir.join("out/short.fx.wav").exists(), "the effects track is a temp file");
+    // Shorts only
+    let m = run_in(&dir, &["render", ".", "--format", "main", "--preview"]);
+    assert!(!m.status.success());
+    assert!(String::from_utf8_lossy(&m.stderr).contains("Shorts only"));
+}

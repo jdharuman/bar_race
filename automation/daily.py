@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TOPIC_COLS = ["style", "title", "youtube_url", "comment", "look", "theme"]  # last two optional
 DONE_COLS = TOPIC_COLS + ["finished_at", "folder", "status", "main_video_id",
                           "short_video_id", "error"]
-STYLES = ("race", "pillars", "stocks", "compare", "quiz")
+STYLES = ("race", "pillars", "stocks", "compare", "quiz", "battle")
 LINE_STYLES = ("stocks", "compare")  # rendered as line charts
 LOOKS = ("", "light", "neon")  # neon = black background, glowing lines (line charts only)
 # Weekly rhythm: each weekday has a theme (also the playlist the videos belong in).
@@ -34,7 +34,8 @@ WEEK = ["sports", "india", "economy", "earth", "tech", "history", "people"]  # M
 # One video per graph slot per night, in this order; then quiz Shorts fill whatever
 # YouTube quota is left (see run_all). The quiz slot can repeat; the others run once.
 SLOTS = {"race": ("race",), "pillars": ("pillars",), "lines": LINE_STYLES, "quiz": ("quiz",),
-         "stocks": ("stocks",), "compare": ("compare",)}  # one line-chart kind on its own
+         "stocks": ("stocks",), "compare": ("compare",),  # one line-chart kind on its own
+         "battle": ("battle",)}  # flag battle: a generated physics game, never researched
 GRAPH_SLOTS = ["race", "pillars"]  # lines (stocks/compare) Shorts drew the fewest views
 
 
@@ -162,6 +163,12 @@ def row_problem(row: dict) -> str | None:
         return f"theme must be empty or one of {', '.join(THEMES)} (got {row.get('theme')!r})"
     if not row.get("title") and not row.get("youtube_url"):
         return "need a title or a youtube_url"
+    if row.get("style") == "battle":
+        import battle
+        try:
+            battle.parse_title(row.get("title", ""))
+        except battle.BattleError as e:
+            return str(e)
     if row.get("style") == "quiz":
         import quiz
         if not row.get("title"):
@@ -430,10 +437,43 @@ def snapshot(root: Path) -> dict:
 
 
 def is_quiz(d: Path) -> bool:
+    """Quiz and battle folders: generated Shorts, never a 16:9 main video."""
     try:
-        return json.loads((d / "topic.json").read_text())["row"].get("style") == "quiz"
+        return json.loads((d / "topic.json").read_text())["row"].get("style") in ("quiz", "battle")
     except (FileNotFoundError, ValueError, KeyError):
         return False
+
+
+def is_battle(d: Path) -> bool:
+    try:
+        return json.loads((d / "topic.json").read_text())["row"].get("style") == "battle"
+    except (FileNotFoundError, ValueError, KeyError):
+        return False
+
+
+def make_battle(root: Path, d: Path, run=subprocess.run) -> None:
+    """Battle rows skip Claude: six flags from a fixed list, the fight is the renderer's."""
+    import battle
+    title = json.loads((d / "topic.json").read_text())["row"]["title"]
+    try:
+        battle.generate(root, d, title, barrace_bin(root), run=run)
+    except battle.BattleError as e:
+        raise StepError(str(e)) from e
+
+
+def top_up_battle(root: Path) -> None:
+    """Make sure topics.csv has a battle row: append the next generated title if not."""
+    import battle
+    topics = read_rows(root / "topics.csv")
+    if any(r.get("style", "").lower() == "battle" for r in topics):
+        return
+    try:
+        done = read_rows(root / "topics_done.csv")
+    except BadFile:
+        done = []
+    title = battle.next_title([r.get("title", "") for r in done if r.get("style", "").lower() == "battle"])
+    topics.append({"style": "battle", "title": title})
+    write_rows(root / "topics.csv", TOPIC_COLS, topics)
 
 
 def make_quiz(root: Path, d: Path, run=subprocess.run) -> None:
@@ -450,6 +490,8 @@ def make_quiz(root: Path, d: Path, run=subprocess.run) -> None:
 
 
 def research(root: Path, d: Path, run=subprocess.run, sleep=time.sleep) -> None:
+    if is_battle(d):
+        return make_battle(root, d, run)
     quiz_topic = is_quiz(d)
     if quiz_topic:
         import quiz
@@ -714,8 +756,9 @@ def send_telegram_video(path: Path, caption: str) -> None:
 
 
 def send_preview(d: Path, send_video) -> None:
-    """Graph Shorts go to Telegram automatically; quiz Shorts only via the bot's /preview."""
-    if is_quiz(d):
+    """Graph and battle Shorts go to Telegram automatically; quiz Shorts only via the
+    bot's /preview."""
+    if is_quiz(d) and not is_battle(d):
         return
     try:
         title = json.loads((d / "topic.json").read_text())["row"].get("title", "") or d.name
@@ -751,6 +794,8 @@ def run_all(root: Path, today: date, steps=None, notify=send_telegram,
     if slots is None:
         slots = graph_slots()
     for slot in slots:
+        if slot == "battle":
+            top_up_battle(root)
         code = run_slot(root, today, slot, steps, notify, sleep, wait_s)
         if code == 3:
             skipped.append(slot)
@@ -777,7 +822,8 @@ def run_all(root: Path, today: date, steps=None, notify=send_telegram,
     return 0
 
 
-def plan_night(topics: list[dict], done_titles: list[str], night: date, left: int) -> list:
+def plan_night(topics: list[dict], done_titles: list[str], night: date, left: int,
+               done_rows: list[dict] | None = None) -> list:
     """What the run on `night` would make, as (slot, row) pairs (row None: slot empty),
     if every video works. Mirrors run_all: graph slots, then quizzes while `left`
     quota units last. Generated quiz rows have "generated": True."""
@@ -786,6 +832,12 @@ def plan_night(topics: list[dict], done_titles: list[str], night: date, left: in
     per_video = COST_VIDEO * 2 + COST_THUMB if main_on() else COST_VIDEO
     for slot in graph_slots():
         i = choose(rows, SLOTS[slot], theme)
+        if i is None and slot == "battle":  # the run adds the next battle by itself
+            import battle
+            plan.append((slot, {"style": "battle", "generated": True, "title": battle.next_title(
+                [r.get("title", "") for r in done_rows or [] if r.get("style", "").lower() == "battle"])}))
+            left -= COST_VIDEO
+            continue
         plan.append((slot, None if i is None else rows.pop(i)))
         if i is not None:
             left -= per_video

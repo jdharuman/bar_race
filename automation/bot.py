@@ -232,7 +232,7 @@ class Bot:
         q = daily.Quota(self.root, day=daily.quota_day(run))  # spent earlier that Pacific day
         left = q.left()
         quiz_done = [r.get("title", "") for r in done if r.get("style", "").lower() == "quiz"]
-        plan = daily.plan_night(topics, quiz_done, run.date(), left)
+        plan = daily.plan_night(topics, quiz_done, run.date(), left, done)
         made = [r for _, r in plan if r]
         lines = [f"📅 Next run: {run:%a %d %b, %H:%M}",
                  f"YouTube quota for it: {left:,} of {q.limit:,} units left → {len(made)} Short{'' if len(made) == 1 else 's'}", ""]

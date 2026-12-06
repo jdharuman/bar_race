@@ -149,8 +149,11 @@ def compare_message(checks: list[dict], table: list[dict], cut: date = CHANGE) -
     lines = [f"📈 Before vs after the new Shorts ({cut.strftime('%-d %b')})", "",
              "Views per Short at the 2-day check (before → after):"]
     groups = [("All Shorts", lambda r: True), ("Graphs", lambda r: r["style"] in GRAPH),
-              ("Quizzes", lambda r: r["style"] == "quiz")]
+              ("Quizzes", lambda r: r["style"] == "quiz"),
+              ("Flag battles", lambda r: r["style"] == "battle")]
     for name, f in groups:
+        if not any(f(r) for r in before + after):
+            continue
         a, b = (_avg(int(r["views"] or 0) for r in g if f(r)) for g in (before, after))
         n = sum(1 for r in after if f(r))
         lines.append(f"• {name}: {_fmt(a)} → {_fmt(b)}{_change(a, b)}, {n} new Shorts")
