@@ -360,7 +360,7 @@ pentatonic scale, a snip per cut, a boom per knock-out) are made from the fight
 itself and mixed over a track from `music/battle/` (or `music/`).
 
 `[battle]` in `video.toml` sets it up (defaults in brackets): `seed` (1),
-`speed` (620 px/s), `ball_radius` (34), `starting_links` (5), `links_per_bounce`
+`speed` (520 px/s), `ball_radius` (34), `starting_links` (5), `links_per_bounce`
 (3), `links_per_opponent` (0), `link_spread` (0.1 rad: a bounce's links sit close together), `warmup_seconds` (3: the
 3·2·1 opening, nothing is cut), `cut_shield_seconds` (0.3: after losing a link a
 ball is safe this long; shrinks to 0 by sudden death), `sudden_death_seconds`
