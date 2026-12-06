@@ -74,8 +74,8 @@ def test_title_and_description_are_safe_and_do_not_say_who_wins(tmp_path):
     meta = json.loads((d / "metadata.json").read_text())
     assert set(meta) == {"short"}
     s = meta["short"]
-    assert len(s["title"]) <= 100 and "Who Wins?" in s["title"] and "Flag Battle World #2" in s["title"]
-    assert "says nothing about the real countries" in s["description"]
+    assert len(s["title"]) <= 100 and "Who Wins?" in s["title"] and "Flag Battle Simulation World #2" in s["title"]
+    assert "SIMULATION, NOT REAL" in s["description"] and "nothing about the real countries" in s["description"]
     assert "public domain" in s["description"]
     assert "wins after" not in s["description"] and "Spain wins" not in s["title"]
     assert not scout.unsafe(s["title"]) and not scout.unsafe(s["description"])

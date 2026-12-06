@@ -34,8 +34,8 @@ impl Rng {
 pub const W: f32 = 1080.0;
 /// Arena centre and inner radius.
 pub const CX: f32 = 540.0;
-pub const CY: f32 = 800.0;
-pub const R: f32 = 480.0;
+pub const CY: f32 = 835.0;
+pub const R: f32 = 510.0;
 /// Seconds the video goes on after the winner is known.
 pub const VICTORY_S: f32 = 3.0;
 const SUBSTEPS: usize = 4;

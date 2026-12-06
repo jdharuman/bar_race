@@ -19,6 +19,8 @@ pub const MIN_BALLS: usize = 2;
 pub const MAX_BALLS: usize = 8;
 const FPS_SIM: f32 = 60.0;
 const TRAIL: usize = 9;
+/// Shown on every frame of every battle.
+pub const NOT_REAL: &str = "SIMULATION · NOT REAL";
 
 #[derive(Debug, Clone)]
 pub struct Fighter {
@@ -140,7 +142,7 @@ impl BattlePainter {
         let mut text = Text::new();
         let size = |d: f32| (d * s).round().max(2.0) as u32;
         let balls = fighters.iter().map(|f| sprite(&mut text, f, size(2.0 * ball_radius))).collect();
-        let icons = fighters.iter().map(|f| sprite(&mut text, f, size(48.0))).collect();
+        let icons = fighters.iter().map(|f| sprite(&mut text, f, size(58.0))).collect();
         let big = fighters.iter().map(|f| sprite(&mut text, f, size(190.0))).collect();
         let mut backdrop = crate::quiz::background(w, h);
         // arena: a dark floor and a neon border with a soft glow
@@ -289,56 +291,71 @@ impl BattlePainter {
     }
 
     fn paint_header(&mut self, pm: &mut Pixmap, sim: &Sim) {
-        if !self.channel.is_empty() {
-            let ch = self.channel.clone();
-            self.txt(pm, &ch, sim::W / 2.0, 62.0, 26.0, Color::from_rgba(1.0, 1.0, 1.0, 0.45).unwrap(), Align::Center, 900.0);
+        // always on screen: this is a game, not news
+        let s = self.s;
+        let amber = hex("#fbbf24");
+        if let Some(p) = rounded_rect((sim::W / 2.0 - 250.0) * s, 34.0 * s, 500.0 * s, 54.0 * s, 27.0 * s) {
+            fill_path(pm, &p, with_alpha(amber, 0.14));
+            stroke(pm, &p, with_alpha(amber, 0.9), 2.5 * s);
         }
+        self.txt(pm, NOT_REAL, sim::W / 2.0, 61.0, 30.0, amber, Align::Center, 460.0);
         let title = self.title.clone();
-        self.txt(pm, &title, sim::W / 2.0, 150.0, 96.0, Color::WHITE, Align::Center, 980.0);
+        self.txt(pm, &title, sim::W / 2.0, 158.0, 92.0, Color::WHITE, Align::Center, 1000.0);
         if sim.sudden_death() {
             // red and beating: from now on nobody gets a new link
             let beat = 0.75 + 0.25 * (sim.t * 9.0).sin();
-            self.txt(pm, "SUDDEN DEATH · NO NEW LINKS", sim::W / 2.0, 245.0, 44.0, Color::from_rgba(1.0, 0.25, 0.3, beat).unwrap(), Align::Center, 980.0);
+            self.txt(pm, "SUDDEN DEATH · NO NEW LINKS", sim::W / 2.0, 258.0, 48.0, Color::from_rgba(1.0, 0.25, 0.3, beat).unwrap(), Align::Center, 1000.0);
         } else if sim.winner.is_none() {
             let rules = self.rules.clone();
-            self.txt(pm, &rules, sim::W / 2.0, 245.0, 38.0, Color::from_rgba(0.6, 0.9, 1.0, 0.95).unwrap(), Align::Center, 980.0);
+            self.txt(pm, &rules, sim::W / 2.0, 258.0, 44.0, Color::from_rgba(0.6, 0.9, 1.0, 0.95).unwrap(), Align::Center, 1000.0);
+        }
+        // the strip YouTube covers with its own title: nothing that must be read
+        self.txt(pm, "LAST FLAG STANDING WINS", sim::W / 2.0, 1712.0, 40.0, Color::from_rgba(1.0, 1.0, 1.0, 0.3).unwrap(), Align::Center, 800.0);
+        if !self.channel.is_empty() {
+            let ch = format!("{} · a new battle every day", self.channel);
+            self.txt(pm, &ch, sim::W / 2.0, 1772.0, 30.0, Color::from_rgba(1.0, 1.0, 1.0, 0.3).unwrap(), Align::Center, 800.0);
         }
     }
 
-    /// Who is still in and with how many links: two columns under the arena, kept
-    /// above the part of a Short that YouTube covers with its own title and buttons.
+    /// Who is still in and with how many links: two columns under the arena, clear of
+    /// YouTube's buttons on the right and of the strip at the bottom it covers.
     fn paint_board(&mut self, pm: &mut Pixmap, sim: &Sim) {
         let n = sim.balls.len();
         let per_col = n.div_ceil(2);
-        let (top, step) = (1352.0, (216.0 / per_col as f32).min(72.0));
+        let (top, step) = (1420.0, (258.0 / per_col as f32).min(86.0));
+        let (left, width, gap) = (40.0, 425.0, 20.0);
         // every ball keeps its row for the whole fight: rows that swap places all the
         // time are unreadable
         let slot = |i: usize| ((i / per_col) as f32, top + (i % per_col) as f32 * step);
         let most = sim.balls.iter().map(|b| b.links.len()).max().unwrap_or(1).max(10) as f32;
         let s = self.s;
+        let big = step >= 80.0;
         for i in 0..n {
             let (column, y) = slot(i);
-            let x0 = 60.0 + column * 500.0;
+            let x0 = left + column * (width + gap);
             let b = &sim.balls[i];
             let a = if b.alive { 1.0 } else { 0.38 };
-            if let Some(p) = rounded_rect(x0 * s, (y - step * 0.44) * s, 460.0 * s, step * 0.88 * s, 14.0 * s) {
-                fill_path(pm, &p, Color::from_rgba(1.0, 1.0, 1.0, 0.07 * a).unwrap());
+            if let Some(p) = rounded_rect(x0 * s, (y - step * 0.45) * s, width * s, step * 0.9 * s, 16.0 * s) {
+                fill_path(pm, &p, Color::from_rgba(1.0, 1.0, 1.0, 0.08 * a).unwrap());
+                if b.alive {
+                    stroke(pm, &p, col(self.colors[i], 0.55), 2.0 * s);
+                }
             }
             let icon = &self.icons[i];
             let paint = PixmapPaint { opacity: a, ..Default::default() };
             pm.draw_pixmap(((x0 + 12.0) * s).round() as i32, (y * s - icon.height() as f32 / 2.0).round() as i32, icon.as_ref(), &paint, Transform::identity(), None);
             let name = self.fighters[i].name.clone();
-            self.txt(pm, &name, x0 + 74.0, y, 32.0, Color::from_rgba(1.0, 1.0, 1.0, a).unwrap(), Align::Left, 190.0);
+            self.txt(pm, &name, x0 + 82.0, y, if big { 38.0 } else { 32.0 }, Color::from_rgba(1.0, 1.0, 1.0, a).unwrap(), Align::Left, 170.0);
             if b.alive {
                 // bar of links, the count at its right end
-                let bw = 110.0 * (b.links.len() as f32 / most).min(1.0);
-                if let Some(p) = rounded_rect((x0 + 275.0) * s, (y - 7.0) * s, bw.max(4.0) * s, 14.0 * s, 7.0 * s) {
+                let bw = 82.0 * (b.links.len() as f32 / most).min(1.0);
+                if let Some(p) = rounded_rect((x0 + 262.0) * s, (y - 8.0) * s, bw.max(4.0) * s, 16.0 * s, 8.0 * s) {
                     fill_path(pm, &p, col(self.colors[i], 0.95));
                 }
                 let count = b.links.len().to_string();
-                self.txt(pm, &count, x0 + 446.0, y, 34.0, col(self.colors[i], 1.0), Align::Right, 60.0);
+                self.txt(pm, &count, x0 + width - 14.0, y, if big { 42.0 } else { 34.0 }, col(self.colors[i], 1.0), Align::Right, 64.0);
             } else {
-                self.txt(pm, "OUT", x0 + 446.0, y, 28.0, Color::from_rgba(1.0, 0.3, 0.35, 0.9).unwrap(), Align::Right, 80.0);
+                self.txt(pm, "OUT", x0 + width - 14.0, y, if big { 34.0 } else { 28.0 }, Color::from_rgba(1.0, 0.3, 0.35, 0.9).unwrap(), Align::Right, 90.0);
             }
         }
     }
@@ -397,8 +414,11 @@ pub fn render(dir: &Path, cfg: &crate::config::VideoConfig, preview: bool, audio
     let ch = crate::config::ChannelConfig::load_or_default(Path::new("channel.toml"))?;
     let (scale, fps) = if preview { (0.5, 30u32) } else { (1.0, 60u32) };
     let (w, h) = ((1080.0 * scale) as u32, (1920.0 * scale) as u32);
-    let rules = if cfg.subtitle.is_empty() { "Lose every link and you're out".to_string() } else { cfg.subtitle.clone() };
-    let title = if cfg.hook.is_empty() { "WHO WILL WIN?".to_string() } else { cfg.hook.to_uppercase() };
+    // clear title: what this is ("FLAG BATTLE: EUROPE #1"), then the question and the rule
+    let title = if cfg.title.is_empty() { "FLAG BATTLE".to_string() } else { cfg.title.to_uppercase() };
+    let hook = if cfg.hook.is_empty() { "Who will win?" } else { cfg.hook.as_str() };
+    let rule = if cfg.subtitle.is_empty() { "Lose every link and you're out" } else { cfg.subtitle.as_str() };
+    let rules = format!("{hook} {rule}");
     let mut painter = BattlePainter::new(w, h, &title, &rules, &ch.name, fighters, cfg.battle.ball_radius);
 
     // pass 1: the fight decides the sound track and the length
@@ -464,12 +484,12 @@ mod tests {
     fn frame_shows_title_board_and_then_the_winner() {
         let (fighters, _) = load(&week(SIX)).unwrap();
         let cfg = BattleConfig::default();
-        let mut p = BattlePainter::new(540, 960, "WHO WILL WIN?", "Lose every link and you're out", "GlobeMetrics", fighters, cfg.ball_radius);
+        let mut p = BattlePainter::new(540, 960, "FLAG BATTLE: EUROPE #1", "Who will win? Lose every link and you're out", "GlobeMetrics", fighters, cfg.ball_radius);
         let mut sim = Sim::new(&cfg, p.colors());
         let mut pm = Pixmap::new(540, 960).unwrap();
         sim.step(1.0 / 60.0);
         p.paint(&mut pm, &sim);
-        for want in ["WHO WILL WIN?", "Lose every link and you're out", "Germany", "Poland"] {
+        for want in ["FLAG BATTLE: EUROPE #1", "Who will win? Lose every link and you're out", NOT_REAL, "Germany", "Poland"] {
             assert!(p.last_strings.iter().any(|s| s == want), "{want}: {:?}", p.last_strings);
         }
         // the arena border is white at its top point
@@ -481,6 +501,7 @@ mod tests {
         }
         let name = p.fighters[sim.winner.unwrap().0].name.to_uppercase();
         assert!(p.last_strings.contains(&format!("{name} WINS!")), "{:?}", p.last_strings);
+        assert!(p.last_strings.iter().any(|s| s == NOT_REAL), "the note stays to the last frame");
         assert!(p.last_strings.iter().any(|s| s == "OUT"));
     }
 

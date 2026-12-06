@@ -132,9 +132,9 @@ def generate(root: Path, d: Path, title: str, bin_path: str, fetch=quiz.fetch_fl
     desc = (f"{listed}: six flags in one arena. Every ball is tied to the wall by links. "
             "Touch another ball's link and it is cut; a wall bounce adds three new ones. "
             "Lose every link and you're out. Who did you pick? Comment before the end!\n\n"
-            "A physics game with a random result, just for fun: it says nothing about the "
-            "real countries.\n\nFlags: flagcdn.com (public domain).")
-    yt_title = f"{names[0]} vs {names[1]} vs {names[2]}… Who Wins? | Flag Battle {NAMES[cat]} #{number}"
+            "SIMULATION, NOT REAL: a physics game with a random result, just for fun. It says "
+            "nothing about the real countries.\n\nFlags: flagcdn.com (public domain).")
+    yt_title = f"{names[0]} vs {names[1]} vs {names[2]}… Who Wins? | Flag Battle Simulation {NAMES[cat]} #{number}"
     tags = ["flag battle", "countryballs", "marble race", "simulation", "satisfying", "physics",
             "flags", "who will win", NAMES[cat], *names]
     (d / "metadata.json").write_text(json.dumps({"short": {
